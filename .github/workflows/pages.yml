@@ -1,0 +1,45 @@
+name: pages
+
+# Deploys site/ to GitHub Pages. The page code comes from main; the live numbers come from the
+# dashboard-data branch (one file, stats.json, force-pushed by tools/publish_dashboard.py).
+# If that branch doesn't exist yet, the committed site/data/stats.json (demo data) is served.
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/pages.yml"]
+  schedule:
+    - cron: "17,47 * * * *"      # picks up new numbers when the publisher can't trigger a run itself
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Live numbers from dashboard-data
+        run: |
+          if git ls-remote --exit-code origin refs/heads/dashboard-data >/dev/null; then
+            git fetch --depth=1 origin dashboard-data
+            git show FETCH_HEAD:stats.json > site/data/stats.json
+            python3 -c "import json; d = json.load(open('site/data/stats.json')); print('stats', d['generated_at'], 'demo' if d.get('demo') else 'live')"
+          else
+            echo "no dashboard-data branch yet: serving the committed demo stats.json"
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

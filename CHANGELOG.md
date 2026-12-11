@@ -1,5 +1,8 @@
 # Changelog — новое сверху, одна строка на изменение
 
+## 2026-12-12
+- Публичный дашборд `site/` (GitHub Pages): экспорт live.db → stats.json, общие запросы с live_report в `live/stats.py`, публикация в ветку dashboard-data
+
 ## 2026-11-08
 - Самодостаточные тесты, CI (3.11–3.13), launchers в `scripts/`, requirements по частям, лицензия PolyForm NC (#1)
 

@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClusterPulse: live track record</title>
+<meta name="description" content="Every pump.fun launch scored for trap risk 12 seconds after creation, and what actually happened to the money. Live numbers from the 24/7 scorer.">
+<meta name="theme-color" content="#101114">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23101114'/%3E%3Crect x='3' y='9' width='2' height='4' fill='%2346a758'/%3E%3Crect x='7' y='6' width='2' height='7' fill='%23e2b93b'/%3E%3Crect x='11' y='3' width='2' height='10' fill='%23e5484d'/%3E%3C/svg%3E">
+<style>
+:root {
+  --ink: #101114;          /* page */
+  --ink-2: #17191d;        /* raised rows */
+  --rule: #2a2d33;         /* hairlines */
+  --paper: #e8e4da;        /* body text, warm off-white */
+  --dim: #9a9ca1;          /* secondary text, 6.9:1 on ink */
+  --red: #ef5a5f;
+  --yellow: #e5bd45;
+  --green: #5cb96b;
+  --gap: #6d7077;
+  --red-bg: #2a1517;
+  --yellow-bg: #2a2412;
+  --green-bg: #13231a;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Charter, Georgia, serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px; --s8: 72px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --max: 1120px;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { overflow-x: clip; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--ink); color: var(--paper);
+  font: 17px/1.55 var(--serif);
+  font-feature-settings: "onum" 0;
+}
+a { color: inherit; text-decoration-color: var(--dim); text-underline-offset: 3px; }
+a:hover { text-decoration-color: var(--paper); }
+:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; border-radius: 2px; }
+.num, table, .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.wrap { max-width: var(--max); margin: 0 auto; padding: 0 var(--s5); }
+h1, h2, h3 { text-wrap: balance; font-weight: 600; line-height: 1.15; margin: 0; overflow-wrap: break-word; min-width: 0; }
+h1 { font-size: clamp(32px, 4.4vw, 46px); letter-spacing: -0.01em; }
+h2 { font-size: 26px; margin-bottom: var(--s3); }
+p { margin: 0 0 var(--s4); max-width: 68ch; }
+.dim { color: var(--dim); }
+.red { color: var(--red); } .yellow { color: var(--yellow); } .green { color: var(--green); }
+
+/* demo banner */
+.demo {
+  display: none; background: var(--yellow); color: var(--ink);
+  font: 600 15px/1.4 var(--mono); padding: var(--s2) var(--s5); text-align: center;
+}
+.demo.on { display: block; }
+
+/* header */
+header { padding: var(--s6) 0 var(--s5); border-bottom: 1px solid var(--rule); }
+.top { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s6); align-items: flex-end; justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s4); }
+.mark { display: flex; gap: 4px; align-items: flex-end; height: 26px; }
+.mark i { display: block; width: 6px; border-radius: 1px; }
+.mark i:nth-child(1) { height: 10px; background: var(--green); }
+.mark i:nth-child(2) { height: 17px; background: var(--yellow); }
+.mark i:nth-child(3) { height: 26px; background: var(--red); }
+.lede { font-size: 20px; margin: var(--s3) 0 0; max-width: 56ch; }
+nav { display: flex; flex-wrap: wrap; gap: var(--s2); }
+nav a {
+  font: 15px/1 var(--mono); text-decoration: none; padding: var(--s3) var(--s4);
+  border: 1px solid var(--rule); border-radius: 4px; transition: border-color 200ms var(--ease);
+}
+nav a:hover { border-color: var(--dim); }
+nav a:active, .more:active { transform: translateY(1px); }
+nav a.main { background: var(--paper); color: var(--ink); border-color: var(--paper); }
+.fresh { font: 14px/1.4 var(--mono); color: var(--dim); margin-top: var(--s4); }
+.live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--green); margin-right: var(--s2); vertical-align: 1px; }
+.live-dot.stale { background: var(--yellow); }
+
+section { padding: var(--s6) 0 var(--s7); border-bottom: 1px solid var(--rule); }
+.cols { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: var(--s7); align-items: start; }
+
+/* the scoreboard */
+.board { width: 100%; border-collapse: collapse; }
+.board th { font: 14px/1.3 var(--serif); color: var(--dim); text-align: right; padding: 0 0 var(--s3) var(--s4); font-weight: 400; vertical-align: bottom; }
+.board th:first-child { text-align: left; padding-left: 0; }
+.board td { padding: var(--s4) 0 var(--s4) var(--s4); text-align: right; border-top: 1px solid var(--rule); vertical-align: baseline; white-space: nowrap; }
+.board td:first-child { text-align: left; padding-left: 0; }
+.lvl { font: 600 16px/1 var(--mono); display: inline-flex; align-items: center; gap: var(--s2); }
+.lvl::before { content: ""; width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
+.big { font-size: clamp(30px, 4.4vw, 44px); font-weight: 600; line-height: 1; letter-spacing: -0.02em; }
+.ci { display: block; font-size: 13px; color: var(--dim); margin-top: var(--s2); }
+.dune { color: var(--dim); font-size: 15px; }
+.basebar { margin-top: var(--s4); font: 14px/1.5 var(--mono); color: var(--dim); }
+
+.notes { border-left: 0; }
+.note { padding: var(--s4) 0; border-top: 1px solid var(--rule); }
+.note:first-child { border-top: 0; padding-top: 0; }
+.note h3 { font-size: 19px; margin-bottom: var(--s2); }
+.note p { font-size: 16px; color: var(--paper); margin: 0; }
+.note .num { white-space: nowrap; }
+
+/* chart */
+.chart-head { margin-bottom: var(--s3); display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s3); align-items: baseline; }
+.legend { margin-bottom: var(--s2); display: flex; flex-wrap: wrap; gap: var(--s4); font: 15px/1.4 var(--serif); color: var(--dim); }
+.legend span::before { content: ""; display: inline-block; width: 14px; height: 3px; margin-right: var(--s2); vertical-align: 4px; background: currentColor; }
+.legend .k-bar::before { height: 10px; width: 10px; vertical-align: 0; background: var(--red-bg); outline: 1px solid var(--red); }
+.legend .k-red { color: var(--red); } .legend .k-base { color: var(--dim); }
+.legend .k-red, .legend .k-base { color: var(--dim); }
+.legend .k-red::before { background: var(--red); }
+.legend .k-base::before { background: var(--paper); }
+#chart { width: 100%; height: auto; display: block; margin-top: var(--s4); }
+#chart text { font: 12px var(--mono); fill: var(--dim); }
+
+/* alerts feed */
+.feed { list-style: none; margin: var(--s4) 0 0; padding: 0; }
+.alert {
+  display: grid; grid-template-columns: 92px minmax(0, 1fr) minmax(0, 220px); gap: var(--s2) var(--s5);
+  padding: var(--s4) 0; border-top: 1px solid var(--rule);
+}
+.alert time { font: 14px/1.5 var(--mono); color: var(--dim); }
+.alert .tk { font: 600 17px/1.4 var(--mono); }
+.alert .tk a { text-decoration: none; }
+.alert .tk a:hover { text-decoration: underline; }
+.alert .sc { font: 15px/1.4 var(--mono); color: var(--red); margin-left: var(--s2); }
+.alert ul { margin: var(--s1) 0 0; padding: 0; list-style: none; font-size: 15px; color: var(--dim); }
+.alert ul li::before { content: "├ "; font-family: var(--mono); color: var(--rule); }
+.alert .fund { font: 13px/1.5 var(--mono); color: var(--dim); margin-top: var(--s2); }
+.res { font: 14px/1.5 var(--mono); }
+.chip { display: inline-block; padding: 2px var(--s2); border-radius: 3px; font: 600 15px/1.4 var(--serif); margin-bottom: var(--s1); }
+.chip.trap { background: var(--red-bg); color: var(--red); }
+.chip.ok { background: var(--green-bg); color: var(--green); }
+.chip.no { background: var(--ink-2); color: var(--paper); }
+.chip.wait { background: var(--ink-2); color: var(--dim); }
+
+.more-row { padding: var(--s4) 0; border-top: 1px solid var(--rule); }
+.more {
+  font: 15px/1 var(--mono); color: var(--paper); background: transparent; cursor: pointer;
+  border: 1px solid var(--rule); border-radius: 4px; padding: var(--s3) var(--s4); transition: border-color 200ms var(--ease);
+}
+.more:hover { border-color: var(--dim); }
+
+/* pipeline */
+.facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s5); margin: var(--s5) 0 0; }
+.facts dt { color: var(--dim); font-size: 15px; }
+.facts dd { margin: var(--s1) 0 0; font: 600 24px/1.2 var(--mono); }
+.facts dd small { font-size: 14px; font-weight: 400; color: var(--dim); }
+.facts dd .sub { display: block; font: 400 14px/1.4 var(--mono); color: var(--dim); margin-top: var(--s1); }
+.mix { display: flex; height: 14px; margin-top: var(--s6); border-radius: 2px; overflow: hidden; background: var(--ink-2); }
+.mix i { display: block; height: 100%; }
+.mix-key { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); font: 14px/1.5 var(--mono); color: var(--dim); margin-top: var(--s2); }
+
+dl.defs { margin: 0; display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr); gap: var(--s3) var(--s5); font-size: 16px; }
+dl.defs dt { font-weight: 600; }
+dl.defs dd { margin: 0; color: var(--paper); max-width: 68ch; }
+
+footer { padding: var(--s6) 0 var(--s7); font: 14px/1.6 var(--mono); color: var(--dim); }
+footer a { color: var(--dim); }
+
+/* states */
+.skel { color: transparent; background: var(--ink-2); border-radius: 3px; }
+.err { display: none; margin: var(--s5) 0 0; padding: var(--s4); border: 1px solid var(--red); border-radius: 4px; font: 15px/1.5 var(--mono); color: var(--paper); }
+.err.on { display: block; }
+.empty { color: var(--dim); padding: var(--s4) 0; border-top: 1px solid var(--rule); }
+
+@media (max-width: 860px) {
+  .cols { grid-template-columns: minmax(0, 1fr); gap: var(--s6); }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .alert { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+  .alert time { order: -1; }
+  dl.defs { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+  dl.defs dd { margin-bottom: var(--s3); }
+}
+@media (max-width: 520px) {
+  .wrap { padding: 0 var(--s4); }
+  body { font-size: 16px; }
+  header { padding-top: var(--s6); }
+  .lede { font-size: 18px; }
+  .board th { font-size: 13px; padding-left: var(--s2); }
+  .board td { padding-left: var(--s2); }
+  .board .roi-col { display: none; }
+  nav a { padding: var(--s3); font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="demo" id="demo" role="status">Demo data. Synthetic numbers, generated to test this page.</div>
+
+<header>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span class="mono">ClusterPulse</span></div>
+        <h1>Trap risk for every pump.fun launch, scored live</h1>
+        <p class="lede">Each launch gets a score 12 seconds after creation. This page shows what happened to the money afterwards, misses included.</p>
+      </div>
+      <nav aria-label="Project links">
+        <a class="main" href="https://t.me/cluster_solana">Open the Telegram channel</a>
+        <a href="https://github.com/Pahan4ek/clusterpulse">Read the code</a>
+        <a href="https://youtu.be/uRgR4BDfGjw">Watch the demo</a>
+      </nav>
+    </div>
+    <div class="fresh" id="fresh"><span class="live-dot" id="dot"></span><span id="fresh-txt">loading data/stats.json…</span></div>
+    <div class="err" id="err" role="alert"></div>
+  </div>
+</header>
+
+<main>
+  <section aria-labelledby="h-record">
+    <div class="wrap cols">
+      <div>
+        <h2 id="h-record">Live track record</h2>
+        <p class="dim" id="record-sub">Closed launches where retail put in at least 1 SOL.</p>
+        <table class="board" id="board">
+          <thead><tr>
+            <th scope="col">Level</th>
+            <th scope="col">Trap rate, live</th>
+            <th scope="col">Launches</th>
+            <th scope="col" class="roi-col">Retail ROI</th>
+            <th scope="col">Held-out Dune week</th>
+          </tr></thead>
+          <tbody>
+            <tr><td><span class="lvl red">red</span></td><td><span class="big skel">00.0%</span></td><td class="skel">000</td><td class="roi-col skel">−00%</td><td class="skel">00%</td></tr>
+            <tr><td><span class="lvl yellow">yellow</span></td><td><span class="big skel">00.0%</span></td><td class="skel">000</td><td class="roi-col skel">−00%</td><td class="skel">00%</td></tr>
+            <tr><td><span class="lvl green">green</span></td><td><span class="big skel">0.0%</span></td><td class="skel">0,000</td><td class="roi-col skel">−00%</td><td class="skel">0%</td></tr>
+          </tbody>
+        </table>
+        <div class="basebar" id="basebar"></div>
+      </div>
+      <div class="notes" id="notes">
+        <div class="note">
+          <h3>Red is a don’t-touch filter, not a short signal</h3>
+          <p id="note-red">Most red launches are not traps. Red means: skip it or size down.</p>
+        </div>
+        <div class="note">
+          <h3>Green still loses money</h3>
+          <p id="note-green">Pump.fun is negative-sum for late buyers. The score shows where losses concentrate, not where the profit is.</p>
+        </div>
+        <div class="note">
+          <h3>Small samples move</h3>
+          <p id="note-ci">The grey range under each live rate is a 95% interval. A few hundred red launches is still a small sample.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-daily">
+    <div class="wrap">
+      <div class="chart-head">
+        <h2 id="h-daily">Red alerts by day</h2>
+        <div class="legend" aria-hidden="true">
+          <span class="k-bar">alerts sent</span><span class="k-red">red trap rate</span><span class="k-base">all launches</span>
+        </div>
+      </div>
+      <p class="dim">UTC days, by launch time. Trap rates use closed launches with ≥1 SOL of retail money; days with fewer than 5 such red launches show no red point.</p>
+      <svg id="chart" viewBox="0 0 1000 300" role="img" aria-label="Daily chart of red alerts and trap rates"></svg>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-feed">
+    <div class="wrap">
+      <h2 id="h-feed">Last red alerts</h2>
+      <p class="dim">The same calls the channel posted, with the outcome reply. Tickers link to pump.fun.</p>
+      <ol class="feed" id="feed"><li class="empty">Loading alerts…</li></ol>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-pipe">
+    <div class="wrap">
+      <h2 id="h-pipe">The scorer itself</h2>
+      <dl class="facts" id="facts">
+        <div><dt>Launches scored</dt><dd class="skel">00,000</dd></div>
+        <div><dt>Per hour</dt><dd class="skel">0,000</dd></div>
+        <div><dt>Decision lag, median</dt><dd class="skel">00.0 s</dd></div>
+        <div><dt>Decision lag, p95</dt><dd class="skel">00.0 s</dd></div>
+      </dl>
+      <div class="mix" id="mix" aria-hidden="true"></div>
+      <div class="mix-key" id="mix-key"></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-defs">
+    <div class="wrap">
+      <h2 id="h-defs">What the numbers mean</h2>
+      <dl class="defs">
+        <dt>Trap</dt>
+        <dd>Retail (non-dev wallets that first bought after slot 5, high-frequency bots excluded) lost more than half of its SOL on a token that never graduated.</dd>
+        <dt>Levels</dt>
+        <dd>Red is the top 2% of scores, yellow the next 8%, green the rest. Thresholds come from the training data, not from this page.</dd>
+        <dt>Closed</dt>
+        <dd>No trades for an hour, or 24 hours old. Launches whose 10-second window hit a stream gap, and launches cut short by a scorer restart, are left out.</dd>
+        <dt>Alert verdict</dt>
+        <dd>The feed judges each alert the way the channel’s outcome reply does: on real buyers outside the dev’s funding cluster when the 5-minute funding check found them, otherwise on all retail. The table above always uses all retail.</dd>
+        <dt>Held-out week</dt>
+        <dd id="dune-def">Model trained on weeks 1–3 of a full pump.fun census from Dune, scored on week 4, which it never saw.</dd>
+      </dl>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Generated by <a href="https://github.com/Pahan4ek/clusterpulse/blob/main/tools/export_dashboard.py">tools/export_dashboard.py</a> from the scorer’s live.db, same queries as <code>live_report.py</code>. Static page, no tracking. Not financial advice.</p>
+    <p>PolyForm Noncommercial 1.0.0 · <a href="data/stats.json">raw stats.json</a></p>
+  </div>
+</footer>
+
+<script>
+(() => {
+  "use strict";
+  const REFRESH_MS = 5 * 60 * 1000;
+  const $ = (id) => document.getElementById(id);
+  const LEVELS = ["red", "yellow", "green"];
+  const MINT = /^[1-9A-HJ-NP-Za-km-z]{32,48}$/;
+
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === "class") el.className = v; else el.setAttribute(k, v);
+    }
+    for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : String(k));
+    return el;
+  }
+  const nf = new Intl.NumberFormat("en-US");
+  const int = (x) => x == null ? "–" : nf.format(Math.round(x));
+  const pct = (x, d = 1) => x == null ? "–" : (x * 100).toFixed(d) + "%";
+  const spct = (x, d = 1) => x == null ? "–" : (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x * 100).toFixed(d) + "%";
+  const sol = (x, d = 1) => x == null ? "–" : (x < 0 ? "−" : "") + Math.abs(x).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+  function wilson(k, n) {                       // 95% interval for a rate
+    if (!n) return null;
+    const z = 1.96, p = k / n, d = 1 + z * z / n;
+    const c = (p + z * z / (2 * n)) / d, w = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d;
+    return [Math.max(0, c - w), Math.min(1, c + w)];
+  }
+  function ago(ts, now) {
+    const s = Math.max(0, now - ts);
+    if (s < 90) return Math.round(s) + " s ago";
+    if (s < 5400) return Math.round(s / 60) + " min ago";
+    if (s < 172800) return (s / 3600).toFixed(1) + " h ago";
+    return Math.round(s / 86400) + " days ago";
+  }
+  function when(ts) {
+    const d = new Date(ts * 1000);
+    return d.toISOString().slice(5, 10).replace("-", ".") + " " + d.toISOString().slice(11, 16);
+  }
+
+  function renderBoard(d) {
+    const tb = $("board").tBodies[0];
+    tb.replaceChildren();
+    for (const lvl of LEVELS) {
+      const x = d.live.levels[lvl], du = d.dune.levels[lvl];
+      const ci = wilson(x.traps, x.launches);
+      tb.append(h("tr", null,
+        h("td", null, h("span", { class: "lvl " + lvl }, lvl)),
+        h("td", null, h("span", { class: "big num " + lvl }, pct(x.trap_rate)),
+          h("span", { class: "ci" }, ci ? `${pct(ci[0])}–${pct(ci[1])}` : "no data yet")),
+        h("td", { class: "num" }, int(x.launches)),
+        h("td", { class: "num roi-col" }, spct(x.retail_roi)),
+        h("td", { class: "num dune" }, pct(du.trap_rate), h("span", { class: "ci" }, int(du.launches) + " launches"))));
+    }
+    const b = d.live.base;
+    $("basebar").textContent = `Live base rate ${pct(b.trap_rate)} over ${int(b.launches)} launches. ` +
+      `Red runs at ${(d.live.levels.red.vs_base ?? 0).toFixed(1)}× the base. ` +
+      `Held-out week: AUC ${d.dune.auc.toFixed(3)}, base ${pct(d.dune.base)}.`;
+    $("record-sub").textContent = `Closed launches where retail put in at least ${d.min_retail_sol} SOL, ` +
+      `out of ${int(d.live.closed)} followed to the end.`;
+
+    const r = d.live.levels.red, g = d.live.levels.green;
+    if (r.trap_rate != null)
+      $("note-red").textContent = `${pct(1 - r.trap_rate, 0)} of red launches with retail money were not traps. ` +
+        `Red means skip it or size down. Shorting it is a different bet that this page doesn’t test.`;
+    if (g.retail_roi != null)
+      $("note-green").textContent = `Retail ROI on green launches is ${spct(g.retail_roi)} ` +
+        `(${sol(g.retail_sol_in, 0)} SOL in). Pump.fun is negative-sum for late buyers. The score shows where losses ` +
+        `concentrate, not where the profit is.`;
+    if (r.launches)
+      $("note-ci").textContent = `The grey range under each live rate is a 95% interval. ${int(r.launches)} red launches ` +
+        `${r.launches < 300 ? "is still a small sample" : "is enough to trust the first digit"}.`;
+    $("dune-def").textContent = `Model trained on ${d.dune.trained_on || "three weeks"} of a full pump.fun census from Dune ` +
+      `minus the last week (3-day gap), then scored on that week, which it never saw: ${int(d.dune.n)} launches.`;
+  }
+
+  function renderChart(d) {
+    const svg = $("chart"), NS = "http://www.w3.org/2000/svg";
+    const s = (tag, a, txt) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; return e; };
+    svg.replaceChildren();
+    const days = d.daily.slice(-45);
+    if (!days.length) { svg.append(s("text", { x: 20, y: 40 }, "no days yet")); return; }
+    const cw = svg.getBoundingClientRect().width || svg.parentNode.getBoundingClientRect().width || 1000;
+    const narrow = cw < 600;
+    const W = Math.round(cw), H = narrow ? 240 : 300;      // 1 unit = 1 css px, so labels stay 12px on phones
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const fs = 12;
+    const L = 40, R = 44, T = 16, B = 28;
+    const iw = W - L - R, ih = H - T - B, bw = iw / days.length;
+    const maxA = Math.max(1, ...days.map((x) => x.alerts));
+    const rates = days.flatMap((x) => [x.red_money >= 5 ? x.red_trap_rate : null, x.base_trap_rate]).filter((v) => v != null);
+    const maxR = Math.min(1, Math.max(0.1, ...rates) * 1.15);
+    const y1 = (v) => T + ih - (v / maxA) * ih, y2 = (v) => T + ih - (v / maxR) * ih;
+    const st = (e) => (e.style.fontSize = fs + "px", e);
+    for (const f of [0, 0.5, 1]) {
+      svg.append(s("line", { x1: L, x2: W - R, y1: T + ih * (1 - f), y2: T + ih * (1 - f), stroke: "var(--rule)", "stroke-width": 1 }));
+      svg.append(st(s("text", { x: L - 8, y: T + ih * (1 - f) + 4, "text-anchor": "end" }, Math.round(maxA * f))));
+      svg.append(st(s("text", { x: W - R + 8, y: T + ih * (1 - f) + 4 }, Math.round(maxR * f * 100) + "%")));
+    }
+    days.forEach((x, i) => {
+      const bh = T + ih - y1(x.alerts);
+      const r = s("rect", { x: L + i * bw + bw * 0.15, y: y1(x.alerts), width: bw * 0.7, height: Math.max(bh, 0),
+        fill: "var(--red-bg)", stroke: "var(--red)", "stroke-width": 1, "stroke-opacity": 0.6 });
+      r.append(s("title", {}, `${x.day}: ${x.alerts} alerts, ${x.red} red, red trap rate ` +
+        `${x.red_money ? pct(x.red_trap_rate) + " of " + x.red_money : "n/a"}, all ${pct(x.base_trap_rate)} of ${x.all_money}`));
+      svg.append(r);
+    });
+    const line = (key, ok, color, w) => {
+      let dstr = "", pen = false;
+      days.forEach((x, i) => {
+        const v = x[key];
+        if (v == null || !ok(x)) { pen = false; return; }
+        const cx = L + i * bw + bw / 2, cy = y2(v);
+        dstr += (pen ? "L" : "M") + cx.toFixed(1) + " " + cy.toFixed(1);
+        pen = true;
+        svg.append(s("circle", { cx, cy, r: 3, fill: color }));
+      });
+      svg.append(s("path", { d: dstr, fill: "none", stroke: color, "stroke-width": w, "stroke-linejoin": "round" }));
+    };
+    line("base_trap_rate", (x) => x.all_money >= 20, "var(--paper)", 1.5);
+    line("red_trap_rate", (x) => x.red_money >= 5, "var(--red)", 2.5);
+    const step = Math.ceil(days.length / (narrow ? 4 : 10));
+    days.forEach((x, i) => {
+      if (i % step && i !== days.length - 1) return;
+      svg.append(st(s("text", { x: L + i * bw + bw / 2, y: H - 8, "text-anchor": "middle" }, x.day.slice(5).replace("-", "."))));
+    });
+  }
+
+  const VERDICT = {
+    trap: ["trap", "trap: the alert was right"],
+    not_trap: ["no", "not a trap: retail lost less than half"],
+    graduated: ["ok", "graduated to AMM"],
+    low_money: ["wait", "too little retail money to judge"],
+  };
+  const STATUS = { open: "still trading", lost: "outcome lost in a restart", gap: "stream gap, not judged", cut_short: "cut short by a restart" };
+
+  let feedOpen = false;
+  function renderFeed(d) {
+    const ol = $("feed");
+    ol.replaceChildren();
+    if (!d.alerts.length) { ol.append(h("li", { class: "empty" }, "No red alerts yet. The first one shows up here after the next export.")); return; }
+    const SHOW = 10;
+    d.alerts.forEach((a, idx) => {
+      const tk = "$" + (a.ticker || "?");
+      const link = MINT.test(a.mint) ? h("a", { href: "https://pump.fun/coin/" + a.mint, rel: "noopener" }, tk) : tk;
+      const o = a.outcome, f = a.funding;
+      const res = [];
+      if (a.verdict) {
+        const [cls, label] = VERDICT[a.verdict];
+        res.push(h("span", { class: "chip " + cls }, label));
+      } else res.push(h("span", { class: "chip wait" }, STATUS[a.status] || a.status));
+      if (o) {
+        res.push(h("div", null, o.retail_in >= 1
+          ? `retail ${sol(o.retail_in)} SOL in, ${spct(o.retail_net / o.retail_in, 0)}`
+          : `retail put only ${sol(o.retail_in, 2)} SOL`));
+        res.push(h("div", { class: "dim" }, `dev ${o.dev_net > 0 ? "+" : ""}${sol(o.dev_net)} SOL · last trade ${o.hours} h in`));
+      }
+      let fund = null;
+      if (f) {
+        const parts = [f.dev_cluster ? `${f.dev_cluster} of ${f.early_buyers} early buyers are the dev’s wallets (${pct(f.dev_cluster_share, 0)} of early volume)`
+                                     : `no dev funding links among ${f.early_buyers} early buyers`];
+        if (f.shared_funder_groups) parts.push(`${f.shared_funder_groups} shared-funder group${f.shared_funder_groups > 1 ? "s" : ""}`);
+        if (f.real_in != null && f.real_in >= 1) parts.push(`real buyers ${sol(f.real_in)} SOL in, ${spct(f.real_net / f.real_in, 0)}`);
+        fund = h("div", { class: "fund" }, "funding check: " + parts.join(" · "));
+      }
+      const li = h("li", { class: "alert" },
+        h("time", { datetime: new Date(a.ts * 1000).toISOString() }, when(a.ts) + " UTC"),
+        h("div", null,
+          h("div", { class: "tk" }, link, h("span", { class: "sc" }, "risk " + pct(a.score, 0))),
+          a.reasons.length ? h("ul", null, a.reasons.map((r) => h("li", null, r))) : null,
+          fund),
+        h("div", { class: "res" }, res));
+      if (idx >= SHOW && !feedOpen) li.hidden = true;
+      ol.append(li);
+    });
+    if (d.alerts.length > SHOW && !feedOpen) {
+      const btn = h("button", { class: "more", type: "button" }, `Show all ${d.alerts.length} alerts`);
+      btn.addEventListener("click", () => { feedOpen = true; ol.querySelectorAll("li[hidden]").forEach((x) => (x.hidden = false)); btn.parentNode.remove(); });
+      ol.append(h("li", { class: "more-row" }, btn));
+    }
+  }
+
+  function renderFacts(d) {
+    const t = d.totals, n = t.scored;
+    $("facts").replaceChildren(
+      h("div", null, h("dt", null, "Launches scored"), h("dd", null, int(n), h("span", { class: "sub" }, `over ${int(t.hours)} h`))),
+      h("div", null, h("dt", null, "Per hour"), h("dd", null, int(t.per_hour))),
+      h("div", null, h("dt", null, "Decision lag, median"), h("dd", null, d.lag.median_s.toFixed(1), h("small", null, " s"))),
+      h("div", null, h("dt", null, "Decision lag, p95"), h("dd", null, d.lag.p95_s.toFixed(1), h("small", null, " s"))));
+    const col = { red: "var(--red)", yellow: "var(--yellow)", green: "var(--green)", gap: "var(--gap)" };
+    const mix = $("mix"), key = $("mix-key");
+    mix.replaceChildren(); key.replaceChildren();
+    for (const k of ["red", "yellow", "green", "gap"]) {
+      const v = t.levels[k] || 0;
+      const i = h("i"); i.style.width = (v / n * 100) + "%"; i.style.background = col[k];
+      mix.append(i);
+      key.append(h("span", null, `${k} ${int(v)} (${pct(v / n)})`));
+    }
+    key.append(h("span", null, `alerts sent ${int(t.alerts_sent)} (red with ≥${d.min_wallets_alert} wallets in 10 s)`));
+  }
+
+  function renderFresh(d) {
+    const now = Date.now() / 1000;
+    const age = now - d.generated_ts;
+    $("dot").classList.toggle("stale", age > 3 * 3600);
+    $("fresh-txt").textContent = `updated ${ago(d.generated_ts, now)} (${d.generated_at.replace("T", " ").replace("Z", " UTC")}), ` +
+      `last launch scored ${ago(d.totals.last_ts, now)}` + (age > 3 * 3600 ? ". The export hasn’t run for a while." : "");
+    $("demo").classList.toggle("on", !!d.demo);
+    document.title = (d.demo ? "[demo] " : "") + "ClusterPulse: live track record";
+  }
+
+  let last = null;
+  async function load() {
+    try {
+      const res = await fetch("data/stats.json?t=" + Math.floor(Date.now() / 60000), { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const d = await res.json();
+      last = d;
+      $("err").classList.remove("on");
+      document.querySelectorAll(".skel").forEach((e) => e.classList.remove("skel"));
+      for (const f of [renderFresh, renderBoard, renderChart, renderFeed, renderFacts]) {
+        try { f(d); } catch (e) { console.error(f.name, e); }
+      }
+    } catch (e) {
+      const el = $("err");
+      el.textContent = `Couldn’t load data/stats.json (${e.message}). ` +
+        (last ? "Showing the last copy; the page retries every 5 minutes." : "Reload the page in a minute, or check the raw file link at the bottom.");
+      el.classList.add("on");
+      if (!last) $("fresh-txt").textContent = "no data";
+    }
+  }
+  load();
+  setInterval(load, REFRESH_MS);
+  setInterval(() => last && renderFresh(last), 60 * 1000);
+  let rt;
+  addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => last && renderChart(last), 150); });
+})();
+</script>
+</body>
+</html>

@@ -5,6 +5,7 @@
 
 ## Где сейчас
 - (2026-11-08) Работает: Mirage-стрим, модель без mayhem, funding-check для красных, офлайн-тесты и CI. Лицензия PolyForm Noncommercial. Живая выборка красных мала (110 на 12.10).
+- (2026-12-12) Дашборд `site/` готов на демо-данных; живые цифры появятся после первого `tools/publish_dashboard.py` с машины, где лежит live.db, и включения Pages (Source: GitHub Actions).
 
 ## Следующий шаг
 - Переобучить модель на "real buyers": прогнать funding-check по историческому census (README, Limitations).

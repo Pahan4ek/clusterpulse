@@ -2,6 +2,7 @@ name: tests
 
 on:
   push:
+    paths-ignore: ["site/**"]
   pull_request:
 
 jobs:
@@ -19,7 +20,7 @@ jobs:
       - name: Offline tests (no RPC, no keys)
         run: |
           set -e
-          for t in tests/test_live.py tests/test_mirage.py tests/test_funding.py tests/test_funding_check.py; do
+          for t in tests/test_live.py tests/test_mirage.py tests/test_funding.py tests/test_funding_check.py tests/test_dashboard.py; do
             echo "::group::$t"
             python "$t"
             echo "::endgroup::"

@@ -48,3 +48,6 @@ logs/
 submission/
 feedback/
 video/
+
+# --- dashboard export temp ---
+site/data/*.tmp

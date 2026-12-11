@@ -56,6 +56,18 @@ Everything the 24/7 scorer has scored live as of 12.10.2026, 19:00 Kyiv: 44,368 
 
 Live base rate 3.7%, so red runs at 7.9× the base and 11.6× green, in line with the held-out Dune week (29.5% for red). 110 red launches is still a small sample. Every one of these calls, and its outcome, is public in the channel.
 
+### Public dashboard
+
+`site/` is a static page with the live track record, the daily red-alert chart and the last 30 alerts with their outcomes. It reads `site/data/stats.json` and refreshes itself every 5 minutes; GitHub Pages hosts it, no server.
+
+```bash
+python tools/export_dashboard.py              # live.db -> site/data/stats.json (same numbers as live_report.py)
+python tools/publish_dashboard.py             # export + force-push stats.json to the dashboard-data branch
+scripts\dashboard_24x7.bat                    # Windows: publish every 30 min next to the scorer
+```
+
+The numbers come from `live/stats.py`, shared with `live_report.py`, so the two can't disagree. Only what the channel already shows is exported: mints, tickers, scores, reasons, outcomes and funding-check counts, never wallet addresses. `.github/workflows/pages.yml` deploys `site/` with the latest `dashboard-data:stats.json`. The `stats.json` committed on main is synthetic (`"demo": true`, the page shows a banner) and is served until the first publish.
+
 ## What we learned (and why the name is half wrong)
 
 We started as a wallet-cluster detector. The data disagreed:
@@ -156,6 +168,7 @@ python tests/test_funding_check.py              # funding report end to end, fak
 python live_scorer.py --record raw.jsonl        # record raw messages (frames in Mirage mode)
 python live_scorer.py --replay raw.jsonl        # replay without network, into replay/live.db
 python live_report.py                           # live levels vs outcomes from live.db
+python tests/test_dashboard.py                  # dashboard export vs live_report on a synthetic live.db
 ```
 
 ## Retraining
@@ -177,7 +190,8 @@ python tools/backtest_table.py                     # held-out table -> model/bac
 | `live/` | `mirage.py` (Solami Mirage), `pump_events.py` (pump.fun IDL decoding), `state.py` (features), `model.py` (inference), `devdb.py` (dev history), `funding.py` (who funded the early buyers) |
 | `retro/` | Dune SQL and the training pipeline |
 | `model/` | Production model, held-out backtest, fork-A analysis |
-| `tools/` | Solami smoke test, funding check for one launch, backtest table |
+| `tools/` | Solami smoke test, funding check for one launch, backtest table, dashboard export and publish |
+| `site/` | Static public dashboard (GitHub Pages) |
 | `tests/` | Offline tests, run on every push by GitHub Actions |
 | `scripts/` | Windows launchers: live scorer, 24/7 restart loop, Solami check, funding check |
 | `legacy/` | Pre-hackathon code (see below) |
