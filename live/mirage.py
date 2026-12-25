@@ -21,6 +21,8 @@ v2: parse_rich() дополнительно извлекает бесплатн�
 import os
 import struct
 
+from live.launchpads import (LAUNCHLAB_PROGRAM, LAUNCHPAD_PROGRAMS,
+                             METEORA_DBC_PROGRAM, decode_launchpad_event)
 from live.pump_events import EVENT_IX_TAG, PUMP_PROGRAM, b58encode, decode_event
 from live.pumpswap import PUMPSWAP_PROGRAM, decode_pumpswap_event
 
@@ -31,6 +33,10 @@ RPC = "https://rpc.solami.dev/sol?api_key={key}"
 LABEL = "clusterpulse-pump"
 FILTER = {"account_include": [PUMP_PROGRAM], "vote": False, "failed": False, "commitment": "confirmed"}
 FILTER_V2 = {"account_include": [PUMP_PROGRAM, PUMPSWAP_PROGRAM], "vote": False, "failed": False, "commitment": "confirmed"}
+FILTER_MULTI = {
+    "account_include": [PUMP_PROGRAM, PUMPSWAP_PROGRAM, METEORA_DBC_PROGRAM, LAUNCHLAB_PROGRAM],
+    "vote": False, "failed": False, "commitment": "confirmed",
+}
 
 COMPUTE_BUDGET_PROGRAM = "ComputeBudget111111111111111111111111111111"
 JITO_TIP_ACCOUNTS = frozenset({
@@ -150,7 +156,7 @@ def parse_rich(frame):
         "cu_limit": None, "cu_price": None,
         "jito_tip_lamports": 0, "jito_tip_account": None,
         "alt_tables": (), "pre_balances": {}, "post_balances": {},
-        "pumpswap_events": [],
+        "pumpswap_events": [], "launchpad_events": [],
     }
     if meta is None or tx is None:
         return ("tx", slot, signature, False, [], empty_meta)
@@ -196,7 +202,7 @@ def parse_rich(frame):
         return ("tx", slot, signature, failed, [], empty_meta)
 
     msg = _first(tx, 2)                        # Transaction.message
-    keys, top, top_data, alt_tables = [], [], [], []
+    keys, top, top_accs, top_data, alt_tables = [], [], [], [], []
     num_req_sigs = 1
     for f, wt, v in fields(msg or b""):        # Message
         if f == 1 and wt == 2:                 # MessageHeader
@@ -206,13 +212,16 @@ def parse_rich(frame):
         elif f == 2:
             keys.append(v)
         elif f == 4:                           # CompiledInstruction
-            pidx, cdata = 0, b""
+            pidx, accs, cdata = 0, b"", b""
             for g, gwt, gv in fields(v):
                 if g == 1 and gwt == 0:
                     pidx = gv
+                elif g == 2 and gwt == 2:
+                    accs = gv
                 elif g == 3 and gwt == 2:
                     cdata = gv
             top.append(pidx)
+            top_accs.append(accs)
             top_data.append(cdata)
         elif f == 6 and wt == 2:               # address_table_lookups (solana-storage.proto field 6)
             ak = _first(v, 1)
@@ -265,8 +274,12 @@ def parse_rich(frame):
 
     out = []
     pswap_out = []
+    lp_out = []
     for idx, ixs in inner:
         outer = name(top[idx]) if idx < len(top) else None
+        td = top_data[idx] if idx < len(top_data) else b""
+        ta_raw = top_accs[idx] if idx < len(top_accs) else b""
+        ta = tuple(name(b) for b in ta_raw) if ta_raw else ()
         for pidx, data in ixs:
             prog = name(pidx)
             if prog == pump:
@@ -277,6 +290,10 @@ def parse_rich(frame):
                 pev = decode_pumpswap_event(bytes(data[8:]))
                 if pev:
                     pswap_out.append((pev, outer))
+            elif prog in LAUNCHPAD_PROGRAMS:
+                lev = decode_launchpad_event(prog, bytes(data[8:]), top_data=td, top_accounts=ta)
+                if lev:
+                    lp_out.append((lev, outer))
 
     tx_meta = {
         "tx_index": tx_index,
@@ -290,6 +307,7 @@ def parse_rich(frame):
         "pre_balances": pre_map,
         "post_balances": post_map,
         "pumpswap_events": pswap_out,
+        "launchpad_events": lp_out,
     }
     return ("tx", slot, signature, False, out, tx_meta)
 
@@ -323,15 +341,21 @@ def _items(j):
     return []
 
 
-def ensure_subscription(key, include_pumpswap=None):
-    """id сохранённой подписки на программу pump (+ опционально PumpSwap)."""
+def ensure_subscription(key, include_pumpswap=None, include_multi=None):
+    """id сохранённой подписки на программу pump (+ опционально PumpSwap + Meteora DBC / LaunchLab)."""
     sid = os.environ.get("SOLAMI_MIRAGE_ID")
     if sid:
         return sid
     if include_pumpswap is None:
         include_pumpswap = os.environ.get("PUMPSWAP_TRACK", "1") != "0"
-    label = "clusterpulse-pump-v2" if include_pumpswap else LABEL
-    flt = FILTER_V2 if include_pumpswap else FILTER
+    if include_multi is None:
+        include_multi = os.environ.get("MULTI_LAUNCHPAD", "1") != "0"
+    if include_multi:
+        label, flt = "clusterpulse-multi-v2", FILTER_MULTI
+    elif include_pumpswap:
+        label, flt = "clusterpulse-pump-v2", FILTER_V2
+    else:
+        label, flt = LABEL, FILTER
     r = _post("/mirage/list", key, {})
     if r is not None and r.ok:
         for s in _items(r.json()):

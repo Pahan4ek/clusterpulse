@@ -16,9 +16,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from live import api_server, attestation, funding, mirage, scoring_v2
+from live import api_server, attestation, funding, launchpads, mirage, on_demand, scoring_v2
 from live.cabal import CabalGraph, UriTracker, WalletOrganicityCache
 from live.devdb import DevDB
+from live.launchpads import (DBC_DISC_CURVE_COMPLETE, DBC_DISC_INIT_POOL, DBC_DISC_SWAP2,
+                             DBC_IX_INIT_SPL, LAUNCHLAB_PROGRAM, LL_DISC_POOL_CREATE,
+                             LL_DISC_TRADE, METEORA_DBC_PROGRAM, LaunchpadPoolRegistry,
+                             decode_launchpad_event)
 from live.mcp_server import ClusterPulseStore, MCPServer
 from live.model import Model
 from live.pump_events import (DISC_COMPLETE, DISC_CREATE, DISC_TRADE, EVENT_IX_TAG,
@@ -246,7 +250,7 @@ assert gr_jito["found"] and len(gr_jito["cex_time_nodes"]) == 1 and gr_jito["dev
 # MCP JSON-RPC 2.0 tests
 mcp = MCPServer(store=store)
 assert mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize"})["result"]["serverInfo"]["name"] == "clusterpulse-v2"
-assert len(mcp.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]) == 5
+assert len(mcp.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]) == 6
 r_call = mcp.handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                      "params": {"name": "score_launch", "arguments": {"mint": mints["JITO"]}}})
 assert json.loads(r_call["result"]["content"][0]["text"])["action"] == "BLOCK"
@@ -317,4 +321,110 @@ finally:
     srv.shutdown()
 
 print("End-to-End Scorer + 2D Score + Web UI + MCP + x402: ок")
+
+# ==============================================================================
+# 7. Multi-Launchpad Decoders (Meteora DBC + Raydium LaunchLab / Bonk.fun)
+# ==============================================================================
+# Verify demo DB already decoded DBCMEME (meteora_dbc) and BONKLAB (launchlab) end-to-end!
+s_dbc = store.score_launch(mints["DBCMEME"])
+s_ll = store.score_launch(mints["BONKLAB"])
+assert s_dbc["found"] and s_dbc["launchpad"] == "meteora_dbc" and s_dbc["action"] == "ALLOW", s_dbc
+assert s_ll["found"] and s_ll["launchpad"] == "launchlab" and s_ll["action"] == "BLOCK", s_ll
+assert "jito_bundle" in s_ll["flags"] and "all_in_burners" in s_ll["flags"], s_ll
+
+# Direct unit tests for Meteora DBC EvtCurveComplete + LaunchLab PoolStatus=Migrate
+reg = LaunchpadPoolRegistry()
+dbc_p, dbc_cfg, dbc_cr, dbc_m = _pk(150), _pk(151), _pk(152), _pk(153)
+dbc_init_raw = DBC_DISC_INIT_POOL + dbc_p + dbc_cfg + dbc_cr + dbc_m + bytes([0]) + _u64(T0)
+dbc_ix_data = DBC_IX_INIT_SPL + _s("Test DBC") + _s("TDBC") + _s("ipfs://tdbc")
+ev_dbc_c = decode_launchpad_event(METEORA_DBC_PROGRAM, dbc_init_raw, top_data=dbc_ix_data)
+assert ev_dbc_c["kind"] == "create" and ev_dbc_c["symbol"] == "TDBC" and ev_dbc_c["mint"] == b58encode(dbc_m)
+assert len(reg.resolve(ev_dbc_c)) == 1
+dbc_comp_raw = DBC_DISC_CURVE_COMPLETE + dbc_p + dbc_cfg + _u64(0) + _u64(85_000_000_000)
+ev_dbc_done = decode_launchpad_event(METEORA_DBC_PROGRAM, dbc_comp_raw, fallback_ts=T0 + 90)
+res_done = reg.resolve(ev_dbc_done)
+assert len(res_done) == 1 and res_done[0]["kind"] == "complete" and res_done[0]["mint"] == b58encode(dbc_m)
+
+ll_p, ll_cr, ll_cfg, ll_m = _pk(160), _pk(161), _pk(162), _pk(163)
+ll_c_raw = (LL_DISC_POOL_CREATE + ll_p + ll_cr + ll_cfg + bytes([6]) + _s("Bonk Test") + _s("BTEST") + _s("ipfs://b")
+            + bytes([0]) + _u64(10**15) + _u64(793_100_000_000_000) + _u64(85_000_000_000) + bytes([0])
+            + _u64(0) + _u64(0) + _u64(0) + bytes([0]))
+ll_accs = tuple(b58encode(x) for x in [_pk(164), ll_cr, ll_cfg, _pk(165), _pk(166), ll_p, ll_m, _Q(SOL_QUOTE)])
+ev_ll_c = decode_launchpad_event(LAUNCHLAB_PROGRAM, ll_c_raw,
+                                 top_data=bytes([175, 175, 109, 31, 13, 152, 155, 237]),
+                                 top_accounts=ll_accs, fallback_ts=T0)
+assert ev_ll_c["kind"] == "create" and ev_ll_c["symbol"] == "BTEST" and ev_ll_c["mint"] == b58encode(ll_m)
+assert len(reg.resolve(ev_ll_c)) == 1
+ll_tr_raw = (LL_DISC_TRADE + ll_p + _u64(0) + _u64(10**15) + _u64(30_000_000_000) + _u64(0) * 4
+             + _u64(1_000_000_000) + _u64(50_000_000_000) + _u64(0) * 4 + bytes([0, 1]) + _bl(True))
+ev_ll_tr = decode_launchpad_event(LAUNCHLAB_PROGRAM, ll_tr_raw, fallback_ts=T0 + 5)
+res_ll_tr = reg.resolve(ev_ll_tr, tx_meta={"signers": (b58encode(_pk(167)),)})
+assert len(res_ll_tr) == 2 and res_ll_tr[0]["kind"] == "trade" and res_ll_tr[1]["kind"] == "complete"
+print("Multi-Launchpad (Meteora DBC + Raydium LaunchLab): ок")
+
+# ==============================================================================
+# 8. On-Demand Live Token Scanner (offline mocked HTTP -> full 2D + DB + Attestation)
+# ==============================================================================
+FAKE_LIVE_MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"
+assert on_demand.is_valid_solana_mint(FAKE_LIVE_MINT)
+assert not on_demand.is_valid_solana_mint("not-a-valid-mint")
+
+def _mock_fetcher(url):
+    if "rugcheck.xyz" in url:
+        return {
+            "mint": FAKE_LIVE_MINT,
+            "creator": "9AhKqLR67hwapvG8SA2JFXaCshXc9nALJjpKaHZrsbkw",
+            "score_normalised": 68,
+            "rugged": False,
+            "totalHolders": 32,
+            "totalMarketLiquidity": 850.0,
+            "graphInsidersDetected": 4,
+            "insiderNetworks": [{"size": 4, "wallets": [b58encode(_pk(170 + i)) for i in range(4)]}],
+            "token": {"mintAuthority": "MintAuth11111111111111111111111111111111111", "freezeAuthority": None, "decimals": 6},
+            "tokenMeta": {"name": "Mock Scam", "symbol": "MSCAM", "mutable": True},
+            "topHolders": [
+                {"owner": b58encode(_pk(180)), "pct": 38.5, "insider": True},
+                {"owner": b58encode(_pk(181)), "pct": 22.0, "insider": False},
+            ],
+            "markets": [{"lp": {"lpLockedPct": 15.0}}],
+            "risks": [{"name": "Single holder ownership", "level": "danger", "value": "38.5%"}],
+            "launchpad": "meteora-dbc",
+        }
+    if "dexscreener.com" in url:
+        return {
+            "pairs": [{
+                "chainId": "solana", "dexId": "meteora", "pairAddress": "PoolAddr1111111111111111111111111111111111",
+                "baseToken": {"symbol": "MSCAM", "name": "Mock Scam"},
+                "priceUsd": "0.00012", "fdv": 120000, "liquidity": {"usd": 850},
+                "txns": {"h1": {"buys": 12, "sells": 9}}, "volume": {"h24": 5400},
+            }]
+        }
+    if "/tokens/" in url and "/pools" in url:
+        return {"data": [{"attributes": {"address": "PoolAddr1111111111111111111111111111111111", "fdv_usd": "120000"},
+                          "relationships": {"dex": {"data": {"id": "meteora-dbc"}}}}]}
+    if "/trades" in url:
+        return {"data": [
+            {"attributes": {"block_number": 400001, "kind": "buy", "tx_from_address": b58encode(_pk(190 + i)),
+                            "from_token_amount": "1.0", "volume_in_usd": "120.0"}}
+            for i in range(4)
+        ]}
+    if "new_pools" in url:
+        return {"data": [{"attributes": {"address": "PoolNew111", "name": "NEW / SOL"},
+                          "relationships": {"base_token": {"data": {"id": "solana_" + FAKE_LIVE_MINT}},
+                                            "dex": {"data": {"id": "pump-fun"}}}}]}
+    return None
+
+fresh_pick = on_demand.fetch_fresh_mainnet_mint(fetcher=_mock_fetcher)
+assert fresh_pick and fresh_pick["mint"] == FAKE_LIVE_MINT
+scan_res = on_demand.scan_token(FAKE_LIVE_MINT, live_db=live_db, lang="ru", force=True, fetcher=_mock_fetcher)
+assert scan_res["ok"] and scan_res["action"] == "BLOCK" and scan_res["launchpad"] == "meteora_dbc", scan_res
+assert "mint_authority" in scan_res["flags"] and "jito_bundle" in scan_res["flags"], scan_res
+assert scan_res["attestation"] and scan_res["attestation"]["verified"] is True
+assert len(scan_res["cluster_graph"]["edges"]) >= 4
+# Verify persisted cleanly into live_db and readable via ClusterPulseStore + get_cluster_graph!
+persisted = store.score_launch(FAKE_LIVE_MINT)
+assert persisted["found"] and persisted["scan_mode"] == "on_demand_mainnet" and persisted["action"] == "BLOCK"
+persisted_gr = store.get_cluster_graph(FAKE_LIVE_MINT)
+assert persisted_gr["found"] and len(persisted_gr["edges"]) >= 4
+print("On-Demand Live Scanner (offline mock + DB persist + Attestation): ок")
 print("ВСЁ ОК (v2)")

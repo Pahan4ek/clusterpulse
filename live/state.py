@@ -35,14 +35,16 @@ import math
 import statistics
 from collections import Counter, defaultdict, deque
 
+from .launchpads import LAUNCHLAB_PROGRAM, METEORA_DBC_PROGRAM
 from .pump_events import PUMP_PROGRAM
 
+DIRECT_PROGRAMS = frozenset({PUMP_PROGRAM, METEORA_DBC_PROGRAM, LAUNCHLAB_PROGRAM})
 SUPPLY = 1e9
 
 
 class Launch:
     __slots__ = (
-        "mint", "creator", "create_user", "symbol", "name", "uri", "token_program",
+        "mint", "creator", "create_user", "symbol", "name", "uri", "token_program", "launchpad",
         "is_cashback", "slot", "ts", "mayhem", "seen_at",
         "trades", "tx_meta_10s", "scored", "stage2_done", "wallets", "last_ts", "grad_ts",
         "peak_mc", "n_tr", "features", "features_v2_data", "score", "v2_assessment",
@@ -57,6 +59,7 @@ class Launch:
         self.name = ev["name"]
         self.uri = ev.get("uri", "")
         self.token_program = ev.get("token_program")
+        self.launchpad = ev.get("launchpad") or "pump.fun"
         self.is_cashback = bool(ev.get("is_cashback_enabled"))
         self.slot = slot
         self.ts = ev["timestamp"]
@@ -197,7 +200,7 @@ class Launch:
         n_nb = len(first_outer)
         if n_nb:
             prog_counts = Counter(first_outer.values())
-            direct_10s = prog_counts.get(PUMP_PROGRAM, 0) / n_nb
+            direct_10s = sum(c for p, c in prog_counts.items() if p in DIRECT_PROGRAMS) / n_nb
             n_progs_10s = len(prog_counts)
             # нормализованная энтропия Шеннона (0 = все через 1 программу; 1 = ровное распределение по >=4 роутерам)
             ent = -sum((c / n_nb) * math.log2(c / n_nb) for c in prog_counts.values())
@@ -289,6 +292,7 @@ class Launch:
             org_tr_share, known_snipe_share, known_n = wallet_cache.score_buyers(nondev_buyers)
 
         v2 = {
+            "launchpad": self.launchpad,
             "has_mirage_meta": n_meta_buyers > 0,
             "n_nondev_buyers_10s": n_nb,
             "all_in_median": all_in_median,
@@ -339,7 +343,7 @@ class Launch:
             progs[outer] += 1
         return {
             "org_buyers_5m": len(org),
-            "direct_share": progs.get(PUMP_PROGRAM, 0) / len(org),
+            "direct_share": sum(c for p, c in progs.items() if p in DIRECT_PROGRAMS) / len(org),
             "top_prog_share": max(progs.values()) / len(org),
             "n_progs": len(progs),
         }

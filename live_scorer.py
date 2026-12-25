@@ -61,6 +61,7 @@ from live import scoring_v2
 from live.attestation import ATTESTATION_SCHEMA, AttestationIssuer
 from live.cabal import CabalGraph, UriTracker, WalletOrganicityCache
 from live.devdb import DevDB
+from live.launchpads import LaunchpadPoolRegistry
 from live.model import Model
 from live.pump_events import PUMP_PROGRAM, SOL_QUOTE, events_from_logs, events_from_tx
 from live.pumpswap import FakeGradDetector
@@ -290,6 +291,7 @@ class Scorer:
         self.cabal = CabalGraph(self.db)
         self.wallet_cache = WalletOrganicityCache()
         self.fake_grad = FakeGradDetector()
+        self.lp_registry = LaunchpadPoolRegistry()
         self.attester = AttestationIssuer(
             conn=self.db,
             key_path=None if replay else (ROOT / ".attestation_key.json"),
@@ -332,6 +334,16 @@ class Scorer:
             self.st["failed_tx"] += 1
             return
         self.dispatch(events, slot, sig, tx_meta=tx_meta)
+        lp_reg = getattr(self, "lp_registry", None)
+        if lp_reg is not None and tx_meta.get("launchpad_events"):
+            lp_dispatched = []
+            for lev, outer in tx_meta["launchpad_events"]:
+                for norm_ev in lp_reg.resolve(lev, tx_meta=tx_meta):
+                    if self.replay and norm_ev.get("ts_synthetic") and self.clock > 0:
+                        norm_ev["timestamp"] = int(self.clock)
+                    lp_dispatched.append((norm_ev, outer))
+            if lp_dispatched:
+                self.dispatch(lp_dispatched, slot, sig, tx_meta=tx_meta)
         for pev, _ in tx_meta.get("pumpswap_events") or ():
             self.on_pumpswap_event(pev, slot, sig)
 

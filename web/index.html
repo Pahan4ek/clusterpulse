@@ -80,10 +80,10 @@
   @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
 
   .search-wrap {
-    flex: 1; max-width: 420px; position: relative;
+    flex: 1; max-width: 500px; position: relative; display: flex; align-items: center;
   }
   .search-wrap input {
-    width: 100%; height: 36px; padding: 0 36px 0 34px;
+    width: 100%; height: 36px; padding: 0 92px 0 34px;
     border-radius: 9px; border: 1px solid var(--line2);
     background: var(--surf); color: var(--ink); font-size: 13px; font-family: var(--font);
     outline: none; transition: border-color .15s, background .15s;
@@ -91,6 +91,42 @@
   .search-wrap input::placeholder { color: var(--muted); }
   .search-wrap input:focus { border-color: var(--sky); background: var(--surf2); }
   .search-ic { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+  .scan-btn {
+    position: absolute; right: 4px; height: 28px; padding: 0 11px;
+    border-radius: 7px; border: 1px solid var(--line2);
+    background: var(--surf2); color: var(--ink2);
+    font-size: 11.5px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px; transition: all .15s;
+  }
+  .scan-btn:hover { color: var(--ink); border-color: var(--sky); background: var(--surf3); }
+  .scan-btn.ready { color: var(--sky); border-color: rgba(56,189,248,0.45); background: rgba(56,189,248,0.10); }
+  .scan-btn:disabled { opacity: 0.65; cursor: wait; }
+  .fresh-btn {
+    height: 24px; padding: 0 9px; border-radius: 6px;
+    border: 1px solid var(--line2); background: var(--surf2); color: var(--ink2);
+    font-size: 11px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 4px; transition: all .15s;
+  }
+  .fresh-btn:hover { color: var(--ink); border-color: var(--sky); background: var(--surf3); }
+  .fresh-btn:disabled { opacity: 0.6; cursor: wait; }
+  .lp-tag {
+    font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em;
+    padding: 1.5px 5px; border-radius: 4px;
+    background: rgba(255,255,255,0.05); color: var(--muted);
+    border: 1px solid var(--line); font-family: var(--mono);
+  }
+  .lp-tag.live { color: var(--sky); border-color: rgba(56,189,248,0.28); background: rgba(56,189,248,0.08); }
+  .mkt-strip {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    margin-top: 5px; font-size: 11.5px; color: var(--muted); font-family: var(--mono);
+  }
+  .mkt-strip b { color: var(--ink2); font-weight: 600; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spin {
+    width: 11px; height: 11px; border-radius: 50%;
+    border: 1.8px solid rgba(56,189,248,0.25); border-top-color: var(--sky);
+    animation: spin .7s linear infinite; display: inline-block;
+  }
 
   .top-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
   .stat-chip {
@@ -375,7 +411,8 @@
     <svg class="search-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
       <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
     </svg>
-    <input id="search-input" type="text" placeholder="Поиск по тикеру или адресу токена (CA)..." />
+    <input id="search-input" type="text" placeholder="Поиск или вставь любой Solana CA (Enter — живой скан)..." />
+    <button class="scan-btn" id="scan-btn" onclick="triggerScanFromInput()" data-i18n="scanBtn">Скан CA</button>
   </div>
 
   <div class="top-right">
@@ -397,8 +434,11 @@
   <!-- LEFT AXIOM PULSE RAIL -->
   <aside class="rail">
     <div class="rail-hd">
-      <span class="rail-title" data-i18n="feedTitle">Поток запусков (T+10с)</span>
-      <span class="num" style="font-size:11px;color:var(--muted);" id="feed-count">0</span>
+      <span class="rail-title" data-i18n="feedTitle">Поток запусков</span>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button class="fresh-btn" id="fresh-btn" onclick="scanFreshMainnet()" title="Сканировать реальный новый токен с Solana">⚡ <span data-i18n="freshBtn">Свежак Solana</span></button>
+        <span class="num" style="font-size:11px;color:var(--muted);" id="feed-count">0</span>
+      </div>
     </div>
     <div class="rail-tabs">
       <button class="rtab active" data-flt="" onclick="setFilter('', this)" data-i18n="fAll">Все</button>
@@ -522,7 +562,9 @@ let selectedDetail = null;
 
 const I18N = {
   ru: {
-    savedLbl: "Спасено:", trapsLbl: "Ловушек:", feedTitle: "Поток запусков (T+10с)",
+    savedLbl: "Спасено:", trapsLbl: "Ловушек:", feedTitle: "Поток запусков",
+    scanBtn: "Скан CA", freshBtn: "Свежак Solana",
+    searchPh: "Поиск или вставь любой Solana CA (Enter — живой скан)...",
     fAll: "Все", fTrap: "Ловушки", fHot: "Риск", fClean: "Чистые",
     tabAudit: "Аудит и граф связей", tabMap: "2D-карта рынка", tabProof: "Аттестация SAS & x402 API",
     graphTitle: "Карта связей кошельков (перетаскивай узлы)", whyTitle: "Почему такой риск (TreeSHAP)",
@@ -555,7 +597,9 @@ const I18N = {
     }
   },
   en: {
-    savedLbl: "Saved:", trapsLbl: "Traps:", feedTitle: "Live Launch Feed (T+10s)",
+    savedLbl: "Saved:", trapsLbl: "Traps:", feedTitle: "Live Launch Feed",
+    scanBtn: "Scan CA", freshBtn: "Fresh Solana",
+    searchPh: "Search or paste any Solana CA (Enter for live scan)...",
     fAll: "All", fTrap: "Traps", fHot: "Hot Risk", fClean: "Clean",
     tabAudit: "Audit & Cluster Graph", tabMap: "2D Market Map", tabProof: "SAS Attestation & x402",
     graphTitle: "Interactive Cluster Graph (drag bubbles)", whyTitle: "Risk Drivers (TreeSHAP)",
@@ -591,6 +635,7 @@ function copyText(txt) {
 function toggleLang() {
   lang = lang === "ru" ? "en" : "ru";
   document.getElementById("lang-toggle").textContent = lang === "ru" ? "EN" : "RU";
+  document.getElementById("search-input").placeholder = I18N[lang].searchPh;
   document.querySelectorAll("[data-i18n]").forEach(el => {
     const k = el.getAttribute("data-i18n");
     if (I18N[lang][k]) el.textContent = I18N[lang][k];
@@ -598,6 +643,33 @@ function toggleLang() {
   renderFeed();
   if (selectedDetail) renderDetail(selectedDetail);
   renderScatter();
+}
+
+const LP_LABEL = {
+  "pump.fun": "PUMP",
+  "pumpswap": "PUMPSWAP",
+  "meteora_dbc": "DBC",
+  "launchlab": "LAUNCHLAB",
+  "raydium": "RAYDIUM",
+  "meteora": "METEORA",
+  "orca": "ORCA",
+  "solana": "SOL",
+};
+function lpBadgeHtml(lp, scanMode) {
+  const txt = LP_LABEL[lp] || (lp ? String(lp).toUpperCase().slice(0, 9) : "PUMP");
+  const live = scanMode === "on_demand_mainnet" ? `<span class="lp-tag live">LIVE</span>` : "";
+  return `<span class="lp-tag">${esc(txt)}</span>${live}`;
+}
+function fmtUsd(v) {
+  const n = Number(v || 0);
+  if (!n) return "—";
+  if (n >= 1e9) return "$" + (n / 1e9).toFixed(2) + "B";
+  if (n >= 1e6) return "$" + (n / 1e6).toFixed(2) + "M";
+  if (n >= 1e3) return "$" + (n / 1e3).toFixed(1) + "K";
+  return "$" + n.toFixed(0);
+}
+function looksLikeSolanaCA(s) {
+  return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test((s || "").trim());
 }
 
 function setFilter(q, btn) {
@@ -625,11 +697,20 @@ function avColors(quad) {
 
 function topHint(it) {
   const fl = it.flags || [];
+  if (fl.includes("rugged")) return lang === "ru" ? "Токен отмечен как RUGGED" : "Flagged RUGGED on-chain";
+  if (fl.includes("mint_authority")) return lang === "ru" ? "Активен Mint Authority (риск допечатки)" : "Active Mint Authority";
+  if (fl.includes("freeze_authority")) return lang === "ru" ? "Активен Freeze Authority (honeypot)" : "Active Freeze Authority";
   if (fl.includes("fake_graduation_trap")) return lang === "ru" ? "Фейк-миграция на PumpSwap (LP у скамера)" : "Fake PumpSwap graduation";
-  if (fl.includes("repeat_cabal")) return lang === "ru" ? "Банда-повтор из прошлых запусков" : "Repeat cabal co-trading";
-  if (fl.includes("jito_bundle")) return lang === "ru" ? "Jito-бандл + all-in боты + общий газ" : "Jito slot-0 bundle + all-in burners";
-  if (fl.includes("all_in_burners")) return lang === "ru" ? "Одноразовые кошельки зашли all-in" : "Funded all-in burners";
+  if (fl.includes("single_holder_heavy")) return lang === "ru" ? "Один кошелёк контролирует крупную долю" : "Heavy single-holder supply share";
+  if (fl.includes("repeat_cabal")) return lang === "ru" ? "Связанная группа / инсайдер-граф" : "Repeat cabal / insider graph";
+  if (fl.includes("jito_bundle")) return lang === "ru" ? "Синхронный бандл в одном слоте" : "Same-slot bundle detected";
+  if (fl.includes("all_in_burners")) return lang === "ru" ? "Однотипные бот-кошельки" : "Uniform bot / burner buyers";
   if (it.cex_time_nodes_n) return lang === "ru" ? "Пачка выводов с биржи (CEX Time Node)" : "CEX withdrawal Time Node";
+  if (it.scan_mode === "on_demand_mainnet") {
+    const m = it.fdv_usd ? ("MCap " + fmtUsd(it.fdv_usd)) : (lang === "ru" ? "Живой скан Mainnet" : "Live Mainnet Scan");
+    const l = it.liquidity_usd ? (" · Liq " + fmtUsd(it.liquidity_usd)) : "";
+    return m + l;
+  }
   return lang === "ru" ? "Живые терминалы · Чистый сертификат ✓" : "Organic routers · Clean Cert ✓";
 }
 
@@ -660,7 +741,7 @@ function renderFeed() {
           <div class="tcard-id">
             <div class="avatar" style="background:${av.bg};color:${av.fg};border-color:${av.bd};">${esc((it.symbol||"?").slice(0,2))}</div>
             <div style="min-width:0;">
-              <div class="tcard-sym">$${esc(it.symbol || "?")}</div>
+              <div class="tcard-sym">$${esc(it.symbol || "?")} ${lpBadgeHtml(it.launchpad, it.scan_mode)}</div>
               <div class="tcard-mint">${esc(shortAddr(it.mint))}</div>
             </div>
           </div>
@@ -700,8 +781,24 @@ function renderDetail(d) {
   const rCol = risk >= 35 ? "#ff3b5c" : (risk >= 12 ? "#ffb020" : "#00e599");
   const oCol = org >= 55 ? "#00e599" : (org >= 35 ? "#ffb020" : "#ff3b5c");
   const att = d.attestation;
+  const fv2 = d.features_v2 || {};
+  const isLiveScan = fv2.scan_mode === "on_demand_mainnet";
+  const lpName = d.launchpad || fv2.launchpad || "pump.fun";
+
+  document.getElementById("scored-meta").textContent = isLiveScan
+    ? (lang === "ru" ? "Live Mainnet · RugCheck + DexScreener + GeckoTerminal" : "Live Mainnet · RugCheck + DexScreener + GeckoTerminal")
+    : (`0-RPC Mirage (${LP_LABEL[lpName] || lpName}) · TreeSHAP`);
 
   const titleTxt = d.symbol ? ("$" + d.symbol) : ("FAKE POOL " + shortAddr(d.mint));
+  const mktLine = isLiveScan
+    ? `<div class="mkt-strip">
+         ${fv2.fdv_usd ? `<span>MCap <b>${fmtUsd(fv2.fdv_usd)}</b></span>` : ""}
+         ${fv2.liquidity_usd ? `<span>Liq <b>${fmtUsd(fv2.liquidity_usd)}</b></span>` : ""}
+         ${fv2.total_holders ? `<span>${lang==="ru"?"Холдеры":"Holders"} <b>${Number(fv2.total_holders).toLocaleString()}</b></span>` : ""}
+         ${fv2.n_trades_sampled ? `<span>${lang==="ru"?"Сделок":"Trades"} <b>${fv2.n_trades_sampled}</b></span>` : ""}
+       </div>`
+    : "";
+
   // Hero card
   const hero = document.getElementById("hero-card");
   hero.className = "hero " + qm.tone;
@@ -711,10 +808,13 @@ function renderDetail(d) {
       <div>
         <div class="hero-title">
           <h2>${esc(titleTxt)}</h2>
+          ${lpBadgeHtml(lpName, fv2.scan_mode)}
           <button class="ca-btn" onclick="copyText('${esc(d.mint)}')">${esc(shortAddr(d.mint))} ⧉</button>
         </div>
+        ${mktLine}
         <div class="ext-links">
-          <a href="https://pump.fun/coin/${esc(d.mint)}" target="_blank" rel="noopener">Pump.fun ↗</a>
+          <a href="https://dexscreener.com/solana/${esc(d.mint)}" target="_blank" rel="noopener">DexScreener ↗</a>
+          <a href="https://rugcheck.xyz/tokens/${esc(d.mint)}" target="_blank" rel="noopener">RugCheck ↗</a>
           <a href="https://gmgn.ai/sol/token/${esc(d.mint)}" target="_blank" rel="noopener">GMGN ↗</a>
           <a href="https://solscan.io/token/${esc(d.mint)}" target="_blank" rel="noopener">Solscan ↗</a>
         </div>
@@ -727,7 +827,7 @@ function renderDetail(d) {
         <div class="gauge-txt">
           <div class="glbl">${T("trapRisk")}</div>
           <div class="gval" style="color:${rCol};">${risk.toFixed(1)}%</div>
-          <div class="gsub">v1 GBDT: ${(Number(d.score_v1||0)*100).toFixed(1)}%</div>
+          <div class="gsub">${isLiveScan ? ("RugCheck: " + (fv2.rugcheck_score_norm ?? "—") + "/100") : ("v1 GBDT: " + (Number(d.score_v1||0)*100).toFixed(1) + "%")}</div>
         </div>
       </div>
       <div class="gauge">
@@ -745,55 +845,106 @@ function renderDetail(d) {
       ${att ? `<span class="cert-mini" style="color:${att.cert_kind==='CLEAN_LAUNCH_CERT'?'var(--green)':'var(--ink2)'};">${att.verified ? '✓' : '✗'} ${esc(att.cert_kind)}</span>` : ''}
     </div>`;
 
-  // GMGN 6-Tile Security Audit Grid
-  const fv2 = d.features_v2 || {};
+  // 6-Tile Security Audit Grid (adapts cleanly for Mirage T+10s vs Live On-Demand Mainnet Scan)
   const gr = d.cluster_graph || {};
-  const allIn = fv2.all_in_gt85_share != null ? Math.round(fv2.all_in_gt85_share * 100) : null;
-  const jitoN = Math.max(fv2.contiguous_s0_run || 0, fv2.jito_bundled_s0_buyers || 0);
-  const copaid = fv2.copaid_ratio != null ? Math.round(fv2.copaid_ratio * 100) : null;
-  const progs = fv2.n_progs_10s || 0;
-  const cabCo = fv2.cabal_max_co || 0;
-  const cexN = (gr.cex_time_nodes || []).length;
-  const hasFG = !!(d.pumpswap_alert && d.pumpswap_alert.kind === "FAKE_GRADUATION_TRAP");
+  let tiles;
+  if (isLiveScan) {
+    const authBad = !!(fv2.mint_authority || fv2.freeze_authority);
+    const authVal = fv2.mint_authority && fv2.freeze_authority ? "MINT+FREEZE"
+      : (fv2.mint_authority ? "MINT ON" : (fv2.freeze_authority ? "FREEZE ON" : (lang==="ru"?"Отозваны":"Revoked")));
+    const top1 = Number(fv2.top1_holder_pct || 0);
+    const top10 = Number(fv2.top10_holders_pct || 0);
+    const lpPct = fv2.lp_locked_pct;
+    const sb = Number(fv2.same_block_bundle_max || 0);
+    const ins = Number(fv2.insiders_detected || 0);
+    const uTr = Number(fv2.unique_traders_sampled || 0);
+    const tHold = Number(fv2.total_holders || 0);
+    tiles = [
+      {
+        lbl: "Mint / Freeze",
+        val: authVal,
+        sub: authBad ? (lang==="ru"?"Права у дева!":"Authority active!") : (fv2.mutable_meta ? (lang==="ru"?"Метадата mutable":"Mutable metadata") : (lang==="ru"?"Контракт чистый":"Immutable & revoked")),
+        st: authBad ? "bad" : (fv2.mutable_meta ? "warn" : "ok"),
+      },
+      {
+        lbl: lang==="ru"?"Топ-10 / Топ-1":"Top-10 / Top-1",
+        val: top10 ? (top10.toFixed(0) + "% / " + top1.toFixed(0) + "%") : "—",
+        sub: top1 >= 25 ? (lang==="ru"?"Кит держит долю!":"Whale concentration!") : (top10 >= 55 ? (lang==="ru"?"Плотная концентрация":"High concentration") : (lang==="ru"?"Равномерно":"Healthy spread")),
+        st: (top1 >= 25 || top10 >= 65) ? "bad" : ((top1 >= 12 || top10 >= 45) ? "warn" : "ok"),
+      },
+      {
+        lbl: lang==="ru"?"LP Lock / Ликв.":"LP Lock / Liq",
+        val: lpPct != null ? (lpPct.toFixed(0) + "%") : fmtUsd(fv2.liquidity_usd),
+        sub: fv2.liquidity_usd ? ("Liq " + fmtUsd(fv2.liquidity_usd)) : (lang==="ru"?"Кривая / пул":"Bonding curve"),
+        st: (lpPct != null && lpPct < 50 && lpName !== "pump.fun") ? "bad" : ((fv2.liquidity_usd > 0 && fv2.liquidity_usd < 1200) ? "warn" : "ok"),
+      },
+      {
+        lbl: lang==="ru"?"Same-Block Бандл":"Same-Block Bundle",
+        val: sb >= 3 ? (sb + (lang==="ru"?" в 1 слот":" in 1 slot")) : (lang==="ru"?"Нет":"None"),
+        sub: sb >= 3 ? (lang==="ru"?"Синхронный закуп":"Synced slot buyers") : (fv2.n_trades_sampled ? (fv2.n_trades_sampled + (lang==="ru"?" сделок проверено":" trades checked")) : (lang==="ru"?"Нет бандла":"No slot bundle")),
+        st: sb >= 4 ? "bad" : (sb >= 3 ? "warn" : "ok"),
+      },
+      {
+        lbl: lang==="ru"?"Инсайдер-граф":"Insider Graph",
+        val: ins > 0 ? (ins + (lang==="ru"?" кош.":" wallets")) : (lang==="ru"?"Чисто":"Clean"),
+        sub: ins > 0 ? (lang==="ru"?"Связаны по RugCheck":"Linked via RugCheck") : (fv2.creator_tokens_count >= 5 ? (lang==="ru"?`Дев: ${fv2.creator_tokens_count} токенов`:`Dev: ${fv2.creator_tokens_count} tokens`) : (lang==="ru"?"Связей не найдено":"No insider cluster")),
+        st: ins > 0 ? "bad" : (fv2.creator_tokens_count >= 5 ? "warn" : "ok"),
+      },
+      {
+        lbl: lang==="ru"?"Живые трейдеры":"Live Traders",
+        val: uTr ? (uTr + (lang==="ru"?" кош.":" active")) : (tHold ? tHold.toLocaleString() : "—"),
+        sub: tHold ? ((lang==="ru"?"Всего холдеров: ":"Total holders: ") + tHold.toLocaleString()) : (lang==="ru"?"По свежим сделкам":"From recent trades"),
+        st: (uTr >= 15 || tHold >= 200) ? "ok" : ((uTr >= 5 || tHold >= 30) ? "warn" : "bad"),
+      },
+    ];
+  } else {
+    const allIn = fv2.all_in_gt85_share != null ? Math.round(fv2.all_in_gt85_share * 100) : null;
+    const jitoN = Math.max(fv2.contiguous_s0_run || 0, fv2.jito_bundled_s0_buyers || 0);
+    const copaid = fv2.copaid_ratio != null ? Math.round(fv2.copaid_ratio * 100) : null;
+    const progs = fv2.n_progs_10s || 0;
+    const cabCo = fv2.cabal_max_co || 0;
+    const cexN = (gr.cex_time_nodes || []).length;
+    const hasFG = !!(d.pumpswap_alert && d.pumpswap_alert.kind === "FAKE_GRADUATION_TRAP");
 
-  const tiles = [
-    {
-      lbl: lang==="ru"?"All-In Боты":"All-In Burners",
-      val: allIn != null ? allIn + "%" : "0%",
-      sub: allIn >= 50 ? (lang==="ru"?"Одноразовые кошельки":"Funded burners") : (lang==="ru"?"Живые балансы":"Normal balances"),
-      st: allIn >= 50 ? "bad" : (allIn >= 25 ? "warn" : "ok"),
-    },
-    {
-      lbl: lang==="ru"?"Jito-бандл (слот 0)":"Slot-0 Jito Bundle",
-      val: jitoN >= 2 ? (jitoN + (lang==="ru"?" подряд":" in row")) : (lang==="ru"?"Нет":"None"),
-      sub: jitoN >= 2 ? (lang==="ru"?"Атомарный выкуп":"Atomic block-0 snipe") : (lang==="ru"?"Обычный вход":"Staggered entry"),
-      st: jitoN >= 3 ? "bad" : (jitoN >= 2 ? "warn" : "ok"),
-    },
-    {
-      lbl: lang==="ru"?"Общий газ (Fee Payer)":"Shared Fee Payer",
-      val: copaid != null ? copaid + "%" : "0%",
-      sub: copaid >= 30 ? (lang==="ru"?"1 адрес платит за всех":"Single gas sponsor") : (lang==="ru"?"Платят сами":"Self-funded gas"),
-      st: copaid >= 30 ? "bad" : (copaid > 0 ? "warn" : "ok"),
-    },
-    {
-      lbl: lang==="ru"?"Терминалы (10с)":"Routers (10s)",
-      val: progs + (lang==="ru"?" шт":" apps"),
-      sub: progs >= 4 ? (lang==="ru"?"Разные живые клиенты":"Diverse human clients") : (lang==="ru"?"1 скрипт / прямой вызов":"Direct script / bot"),
-      st: progs >= 4 ? "ok" : (progs >= 2 ? "warn" : "bad"),
-    },
-    {
-      lbl: lang==="ru"?"Банда (7д память)":"Repeat Cabal (7d)",
-      val: cabCo >= 3 ? ("×" + cabCo) : (lang==="ru"?"Чисто":"Clean"),
-      sub: cabCo >= 3 ? ((fv2.cabal_wallets||[]).length + (lang==="ru"?" кош. в связке":" linked wallets")) : (lang==="ru"?"Повторов нет":"No repeat group"),
-      st: cabCo >= 3 ? "bad" : "ok",
-    },
-    {
-      lbl: hasFG ? "PumpSwap" : "CEX Time Nodes",
-      val: hasFG ? "FAKE GRAD" : (cexN ? (gr.cex_time_nodes[0].cex + " ×" + gr.cex_time_nodes[0].wallets.length) : (lang==="ru"?"Чисто":"Clean")),
-      sub: hasFG ? (lang==="ru"?"LP у скамера!":"Creator holds LP!") : (cexN ? (lang==="ru"?"Вывод пачкой за 1 окно":"Synced CEX withdrawals") : (lang==="ru"?"Отмыва не видно":"No synced CEX batch")),
-      st: (hasFG || cexN) ? "bad" : "ok",
-    },
-  ];
+    tiles = [
+      {
+        lbl: lang==="ru"?"All-In Боты":"All-In Burners",
+        val: allIn != null ? allIn + "%" : "0%",
+        sub: allIn >= 50 ? (lang==="ru"?"Одноразовые кошельки":"Funded burners") : (lang==="ru"?"Живые балансы":"Normal balances"),
+        st: allIn >= 50 ? "bad" : (allIn >= 25 ? "warn" : "ok"),
+      },
+      {
+        lbl: lang==="ru"?"Jito-бандл (слот 0)":"Slot-0 Jito Bundle",
+        val: jitoN >= 2 ? (jitoN + (lang==="ru"?" подряд":" in row")) : (lang==="ru"?"Нет":"None"),
+        sub: jitoN >= 2 ? (lang==="ru"?"Атомарный выкуп":"Atomic block-0 snipe") : (lang==="ru"?"Обычный вход":"Staggered entry"),
+        st: jitoN >= 3 ? "bad" : (jitoN >= 2 ? "warn" : "ok"),
+      },
+      {
+        lbl: lang==="ru"?"Общий газ (Fee Payer)":"Shared Fee Payer",
+        val: copaid != null ? copaid + "%" : "0%",
+        sub: copaid >= 30 ? (lang==="ru"?"1 адрес платит за всех":"Single gas sponsor") : (lang==="ru"?"Платят сами":"Self-funded gas"),
+        st: copaid >= 30 ? "bad" : (copaid > 0 ? "warn" : "ok"),
+      },
+      {
+        lbl: lang==="ru"?"Терминалы (10с)":"Routers (10s)",
+        val: progs + (lang==="ru"?" шт":" apps"),
+        sub: progs >= 4 ? (lang==="ru"?"Разные живые клиенты":"Diverse human clients") : (lang==="ru"?"1 скрипт / прямой вызов":"Direct script / bot"),
+        st: progs >= 4 ? "ok" : (progs >= 2 ? "warn" : "bad"),
+      },
+      {
+        lbl: lang==="ru"?"Банда (7д память)":"Repeat Cabal (7d)",
+        val: cabCo >= 3 ? ("×" + cabCo) : (lang==="ru"?"Чисто":"Clean"),
+        sub: cabCo >= 3 ? ((fv2.cabal_wallets||[]).length + (lang==="ru"?" кош. в связке":" linked wallets")) : (lang==="ru"?"Повторов нет":"No repeat group"),
+        st: cabCo >= 3 ? "bad" : "ok",
+      },
+      {
+        lbl: hasFG ? "PumpSwap" : "CEX Time Nodes",
+        val: hasFG ? "FAKE GRAD" : (cexN ? (gr.cex_time_nodes[0].cex + " ×" + gr.cex_time_nodes[0].wallets.length) : (lang==="ru"?"Чисто":"Clean")),
+        sub: hasFG ? (lang==="ru"?"LP у скамера!":"Creator holds LP!") : (cexN ? (lang==="ru"?"Вывод пачкой за 1 окно":"Synced CEX withdrawals") : (lang==="ru"?"Отмыва не видно":"No synced CEX batch")),
+        st: (hasFG || cexN) ? "bad" : "ok",
+      },
+    ];
+  }
 
   document.getElementById("audit-grid").innerHTML = tiles.map(t => `
     <div class="atile ${t.st}">
@@ -802,16 +953,17 @@ function renderDetail(d) {
       <div class="atile-sub">${esc(t.sub)}</div>
     </div>`).join("");
 
-  // Diverging TreeSHAP bars
+  // Diverging TreeSHAP / Live Risk Waterfall bars
   const wf = d.shap_waterfall || [];
-  document.getElementById("shap-summary").textContent = (lang==="ru"?"База ~3% → Итог ":"Base ~3% → Final ") + risk.toFixed(1) + "%";
+  const baseLbl = isLiveScan ? (lang==="ru"?"База 10% → Итог ":"Base 10% → Final ") : (lang==="ru"?"База ~3% → Итог ":"Base ~3% → Final ");
+  document.getElementById("shap-summary").textContent = baseLbl + risk.toFixed(1) + "%";
   const maxAbs = Math.max(20, ...wf.map(w => Math.abs(w.delta_pct || 0)));
   document.getElementById("shap-body").innerHTML = wf.length ? wf.map(w => {
     const pos = w.delta_pct >= 0;
     const wPct = Math.min(48, (Math.abs(w.delta_pct) / maxAbs) * 48);
     const left = pos ? 50 : (50 - wPct);
     const col = pos ? "var(--red)" : "var(--green)";
-    const lbl = I18N[lang].reasons[w.key] || w.label;
+    const lbl = (w.source === "live_scan" ? w.label : (I18N[lang].reasons[w.key] || w.label));
     return `
       <div class="shap-row">
         <div class="shap-top">
@@ -1149,9 +1301,101 @@ async function loadData() {
   } catch (e) {}
 }
 
+let scanning = false;
+
+async function scanMint(mint) {
+  if (scanning) return;
+  const addr = (mint || "").trim();
+  if (!looksLikeSolanaCA(addr)) {
+    showToast(lang === "ru" ? "Вставь валидный Solana CA (32–44 символа)" : "Paste a valid Solana CA (32-44 base58 chars)");
+    return;
+  }
+  scanning = true;
+  const btn = document.getElementById("scan-btn");
+  const prevHtml = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = `<span class="spin"></span> ${lang==="ru"?"Скан...":"Scan..."}`;
+  try {
+    const r = await fetch(`/api/v2/scan/${encodeURIComponent(addr)}?lang=${lang}`);
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      showToast(d.error || (lang === "ru" ? "Не удалось просканировать токен" : "Scan failed"));
+      return;
+    }
+    searchQuery = "";
+    document.getElementById("search-input").value = "";
+    btn.classList.remove("ready");
+    selectedMint = d.mint;
+    renderDetail(d);
+    await loadData();
+    showToast(lang === "ru"
+      ? `Просканирован $${d.symbol} за ${(d.scan_ms/1000).toFixed(1)}с (Mainnet)`
+      : `Scanned $${d.symbol} in ${(d.scan_ms/1000).toFixed(1)}s (Mainnet)`);
+  } catch (e) {
+    showToast(lang === "ru" ? "Ошибка сети при скане" : "Network error while scanning");
+  } finally {
+    scanning = false;
+    btn.disabled = false;
+    btn.innerHTML = prevHtml;
+  }
+}
+
+function triggerScanFromInput() {
+  const val = document.getElementById("search-input").value.trim();
+  if (looksLikeSolanaCA(val)) {
+    scanMint(val);
+  } else {
+    showToast(lang === "ru" ? "Вставь адрес контракта токена (Solana CA)" : "Paste a Solana token mint address (CA)");
+  }
+}
+
+async function scanFreshMainnet() {
+  if (scanning) return;
+  scanning = true;
+  const btn = document.getElementById("fresh-btn");
+  const prevHtml = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = `<span class="spin"></span> ${lang==="ru"?"Ищу...":"Scanning..."}`;
+  try {
+    const r = await fetch("/api/v2/scan-fresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lang }),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      showToast(d.error || (lang === "ru" ? "Не удалось получить свежак" : "Could not scan fresh launch"));
+      return;
+    }
+    selectedMint = d.mint;
+    renderDetail(d);
+    await loadData();
+    showToast(lang === "ru"
+      ? `Свежак с Solana: $${d.symbol} (${(d.scan_ms/1000).toFixed(1)}с)`
+      : `Fresh Solana token: $${d.symbol} (${(d.scan_ms/1000).toFixed(1)}s)`);
+  } catch (e) {
+    showToast(lang === "ru" ? "Ошибка при запросе к Solana API" : "Error fetching fresh token");
+  } finally {
+    scanning = false;
+    btn.disabled = false;
+    btn.innerHTML = prevHtml;
+  }
+}
+
 document.getElementById("search-input").addEventListener("input", e => {
   searchQuery = e.target.value;
+  const isCA = looksLikeSolanaCA(searchQuery);
+  document.getElementById("scan-btn").classList.toggle("ready", isCA);
   renderFeed();
+});
+document.getElementById("search-input").addEventListener("keydown", e => {
+  if (e.key === "Enter") {
+    const val = e.target.value.trim();
+    if (looksLikeSolanaCA(val)) {
+      e.preventDefault();
+      scanMint(val);
+    }
+  }
 });
 
 loadData();

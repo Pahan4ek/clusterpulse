@@ -17,6 +17,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from live import on_demand
 from live.attestation import verify_attestation_record
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -102,6 +103,22 @@ TOOLS = [
             "required": ["mint"],
         },
     },
+    {
+        "name": "scan_any_token",
+        "description": (
+            "On-demand live Solana mainnet scanner (zero API keys): scans ANY Solana token mint via "
+            "RugCheck + DexScreener + GeckoTerminal trades, computes ClusterPulse v2 2D risk score, "
+            "additive risk waterfall, cluster graph, and signs a 94-byte Ed25519 SAS attestation."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mint": {"type": "string", "description": "Any Solana SPL token mint address (base58)."},
+                "lang": {"type": "string", "enum": ["en", "ru"], "default": "en"},
+            },
+            "required": ["mint"],
+        },
+    },
 ]
 
 
@@ -151,14 +168,17 @@ class ClusterPulseStore:
                     "features_10s": json.loads(s1["features"]) if s1["features"] else {},
                 })
             if s2:
+                fv2_obj = json.loads(s2["features_v2"]) if s2["features_v2"] else {}
                 res.update({
+                    "launchpad": fv2_obj.get("launchpad") or "pump.fun",
+                    "scan_mode": fv2_obj.get("scan_mode") or "mirage",
                     "trap_risk_pct": s2["trap_risk_pct"],
                     "organicity": s2["organicity"],
                     "quadrant": s2["quadrant"],
                     "level_v2": s2["level_v2"],
                     "flags": json.loads(s2["flags"]) if s2["flags"] else [],
                     "shap_waterfall": json.loads(s2["waterfall"]) if s2["waterfall"] else [],
-                    "features_v2": json.loads(s2["features_v2"]) if s2["features_v2"] else {},
+                    "features_v2": {k: v for k, v in fv2_obj.items() if k != "scan_graph"},
                 })
                 # чёткая рекомендация для торгового агента
                 if fg and fg["kind"] == "FAKE_GRADUATION_TRAP":
@@ -215,6 +235,11 @@ class ClusterPulseStore:
             f2 = conn.execute("select * from funding_v2 where mint=?", (mint,)).fetchone() if _table_exists(conn, "funding_v2") else None
             if not s1 and not f1:
                 return {"found": False, "mint": mint}
+
+            if s2 and s2["features_v2"]:
+                fv2_pre = json.loads(s2["features_v2"])
+                if fv2_pre.get("scan_graph"):
+                    return fv2_pre["scan_graph"]
 
             creator = s1["creator"] if s1 else None
             nodes, edges = [], []
@@ -346,6 +371,9 @@ class ClusterPulseStore:
         finally:
             conn.close()
 
+    def scan_any_token(self, mint: str, lang: str = "en", force: bool = False, fetcher=None):
+        return on_demand.scan_token(mint, live_db=self.live_db, lang=lang, force=force, fetcher=fetcher)
+
     def verify_attestation(self, mint: str):
         conn = _ro_conn(self.live_db)
         if conn is None:
@@ -420,6 +448,8 @@ class MCPServer:
                     )
                 elif name == "verify_attestation":
                     data = self.store.verify_attestation(args["mint"])
+                elif name == "scan_any_token":
+                    data = self.store.scan_any_token(args["mint"], args.get("lang", "en"))
                 else:
                     return {
                         "jsonrpc": "2.0",

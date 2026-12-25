@@ -33,6 +33,9 @@ sys.path.insert(0, str(ROOT))
 
 import live_scorer
 from live import api_server, funding, mirage
+from live.launchpads import (DBC_DISC_INIT_POOL, DBC_DISC_SWAP2, DBC_IX_INIT_SPL,
+                             LAUNCHLAB_PROGRAM, LL_DISC_POOL_CREATE, LL_DISC_TRADE,
+                             METEORA_DBC_PROGRAM)
 from live.pump_events import (DISC_CREATE, DISC_TRADE, EVENT_IX_TAG, PUMP_PROGRAM,
                               SOL_QUOTE, b58decode, b58encode)
 from live.pumpswap import DISC_CREATE_POOL, PUMPSWAP_PROGRAM, WSOL_MINT
@@ -84,10 +87,47 @@ def _ev_pumpswap_create(base_mint_b, creator_b, pool_b, quote_sol, ts):
     return b
 
 
+def _ev_dbc_init(pool_b, cfg_b, creator_b, mint_b, ts):
+    return DBC_DISC_INIT_POOL + pool_b + cfg_b + creator_b + mint_b + bytes([0]) + _u64(ts)
+
+
+def _ev_dbc_swap2(pool_b, cfg_b, is_buy, sol_lam, tok_raw, ts):
+    tdir = 1 if is_buy else 0
+    in_amt = sol_lam if is_buy else tok_raw
+    out_amt = tok_raw if is_buy else sol_lam
+    b = DBC_DISC_SWAP2 + pool_b + cfg_b + bytes([tdir]) + _bl(False)
+    b += _u64(in_amt) + _u64(0) + bytes([0])
+    b += _u64(in_amt) + _u64(in_amt) + _u64(0) + _u64(out_amt) + struct.pack("<QQ", 0, 0)
+    b += _u64(1000) + _u64(500) + _u64(0) + _u64(30_000_000_000) + _u64(85_000_000_000) + _u64(ts)
+    return b
+
+
+def _ev_ll_create(pool_b, creator_b, cfg_b, sym, uri="ipfs://ll1"):
+    b = LL_DISC_POOL_CREATE + pool_b + creator_b + cfg_b
+    b += bytes([6]) + _s("LaunchLab " + sym) + _s(sym) + _s(uri)
+    b += bytes([0]) + _u64(10**15) + _u64(793_100_000_000_000) + _u64(85_000_000_000) + bytes([0])
+    b += _u64(0) + _u64(0) + _u64(0) + bytes([0])
+    return b
+
+
+def _ev_ll_trade(pool_b, is_buy, sol_lam, tok_raw):
+    in_amt = sol_lam if is_buy else tok_raw
+    out_amt = tok_raw if is_buy else sol_lam
+    b = LL_DISC_TRADE + pool_b + _u64(793_100_000_000_000) + _u64(1_073_000_000_000_000) + _u64(30_000_000_000)
+    b += _u64(0) + _u64(0) + _u64(0) + _u64(0)
+    b += _u64(in_amt) + _u64(out_amt) + _u64(1000) + _u64(500) + _u64(250) + _u64(0)
+    b += bytes([0 if is_buy else 1, 0]) + _bl(True)
+    return b
+
+
 def _mirage_frame(slot, tx_idx, sig_idx, fee_payer_b, outer_prog, inner_prog, raw_events,
-                  pre_bals=None, post_bals=None, cu_price=None, jito_tip_lam=0, alt_b=None):
+                  pre_bals=None, post_bals=None, cu_price=None, jito_tip_lam=0, alt_b=None,
+                  top_ix_data=b"\x01", top_ix_accounts=None, extra_signers=()):
     sig = bytes([sig_idx % 255] * 64)
     keys = [fee_payer_b]
+    for es in extra_signers:
+        if es not in keys:
+            keys.append(es)
     def ensure(pk_b):
         if pk_b not in keys:
             keys.append(pk_b)
@@ -100,15 +140,19 @@ def _mirage_frame(slot, tx_idx, sig_idx, fee_payer_b, outer_prog, inner_prog, ra
 
     for k_b in (pre_bals or {}):
         ensure(k_b)
+    acc_bytes = b""
+    if top_ix_accounts:
+        acc_bytes = bytes(ensure(ak) for ak in top_ix_accounts)
 
-    msg = _fb(1, _fv(1, 1))
+    msg = _fb(1, _fv(1, 1 + len(extra_signers)))
     for k in keys:
         msg += _fb(2, k)
     top_idx = 0
     if cb_i is not None:
         msg += _fb(4, _fv(1, cb_i) + _fb(3, b"\x03" + _u64(cu_price)))
         top_idx += 1
-    msg += _fb(4, _fv(1, outer_i) + _fb(3, b"\x01"))
+    top_ci = _fv(1, outer_i) + (_fb(2, acc_bytes) if acc_bytes else b"") + _fb(3, top_ix_data)
+    msg += _fb(4, top_ci)
     if alt_b is not None:
         msg += _fb(6, _fb(1, alt_b))
     tx = _fb(1, sig) + _fb(2, msg)
@@ -167,6 +211,35 @@ def build_demo_db(tmp_dir: Path):
                                       pre_bals={w: 840_000_000}))
         sc.clock = tk + 15
         sc.tick()
+
+    # 5a. METEORA DBC LAUNCH ($DBCMEME) — multi-launchpad native decoding!
+    m_dbc, p_dbc, cfg_dbc, dev_dbc = _pk(110), _pk(111), _pk(112), _pk(113)
+    mints["DBCMEME"] = b58encode(m_dbc)
+    dbc_ix = DBC_IX_INIT_SPL + _s("Meteora DBC Gem") + _s("DBCMEME") + _s("ipfs://dbc-gem")
+    sc.on_frame(_mirage_frame(S0 + 480, 10, 110, dev_dbc, METEORA_DBC_PROGRAM, METEORA_DBC_PROGRAM,
+                              [_ev_dbc_init(p_dbc, cfg_dbc, dev_dbc, m_dbc, T0 + 230)],
+                              top_ix_data=dbc_ix))
+    dbc_bals = [4_200_000_000, 8_700_000_000, 14_100_000_000, 3_000_000_000, 6_500_000_000]
+    for i in range(5):
+        w = _pk(114 + i)
+        sc.on_frame(_mirage_frame(S0 + 483 + i * 2, 30 + i * 8, 111 + i, w, ROUTERS[i], METEORA_DBC_PROGRAM,
+                                  [_ev_dbc_swap2(p_dbc, cfg_dbc, True, 250_000_000, 18_000_000_000_000, T0 + 232 + i)],
+                                  pre_bals={w: dbc_bals[i]}))
+
+    # 5a2. RAYDIUM LAUNCHLAB / BONK.FUN ($BONKLAB) — Jito slot-0 bundled trap on LaunchLab!
+    m_ll, p_ll, cfg_ll, dev_ll, fp_ll = _pk(120), _pk(121), _pk(122), _pk(123), _pk(124)
+    mints["BONKLAB"] = b58encode(m_ll)
+    sc.clock = T0 + 240
+    ll_init_ix = bytes([175, 175, 109, 31, 13, 152, 155, 237])
+    ll_accs = [fp_ll, dev_ll, cfg_ll, _pk(125), _pk(126), p_ll, m_ll, _Q(SOL_QUOTE)]
+    sc.on_frame(_mirage_frame(S0 + 500, 10, 120, fp_ll, LAUNCHLAB_PROGRAM, LAUNCHLAB_PROGRAM,
+                              [_ev_ll_create(p_ll, dev_ll, cfg_ll, "BONKLAB", "ipfs://ll-trap")],
+                              top_ix_data=ll_init_ix, top_ix_accounts=ll_accs))
+    for i in range(4):
+        bw = _pk(130 + i)
+        sc.on_frame(_mirage_frame(S0 + 500, 11 + i, 121 + i, fp_ll, LAUNCHLAB_PROGRAM, LAUNCHLAB_PROGRAM,
+                                  [_ev_ll_trade(p_ll, True, 900_000_000, 88_000_000_000_000)],
+                                  pre_bals={bw: 940_000_000}, jito_tip_lam=1_500_000, extra_signers=(bw,)))
 
     # 5b. HOT RISK (amber quadrant): heavy slot-0 snipe (~45% supply), BUT 5 diverse retail routers & normal balances!
     m_hot, dev_hot = _pk(70), _pk(71)

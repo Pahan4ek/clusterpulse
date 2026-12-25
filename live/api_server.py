@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from live import on_demand
 from live.mcp_server import ClusterPulseStore, MCPServer, _ro_conn, _table_exists
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -173,6 +174,14 @@ def make_handler(live_db: Path, dev_db: Path, x402_enabled=True, pay_to=None):
                 self._send_json(200, cert)
                 return
 
+            if path.startswith("/api/v2/scan/"):
+                mint = path.split("/api/v2/scan/", 1)[1].strip("/")
+                lang = (qs.get("lang") or ["ru"])[0]
+                force = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
+                res = on_demand.scan_token(mint, live_db=live_db, lang=lang, force=force)
+                self._send_json(200 if res.get("ok") else 400, res)
+                return
+
             if path.startswith("/api/token/"):
                 mint = path.split("/api/token/", 1)[1].strip("/")
                 sc = store.score_launch(mint)
@@ -235,11 +244,43 @@ def make_handler(live_db: Path, dev_db: Path, x402_enabled=True, pay_to=None):
 
         def do_POST(self):
             parsed = urlparse(self.path)
+            length = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(min(length, 1_000_000)) if length > 0 else b"{}"
+
+            if parsed.path == "/api/v2/scan":
+                try:
+                    req = json.loads(body.decode("utf-8"))
+                except Exception as e:
+                    self._send_json(400, {"ok": False, "error": str(e)})
+                    return
+                res = on_demand.scan_token(
+                    req.get("mint", ""),
+                    live_db=live_db,
+                    lang=req.get("lang", "ru"),
+                    force=bool(req.get("force")),
+                )
+                self._send_json(200 if res.get("ok") else 400, res)
+                return
+
+            if parsed.path == "/api/v2/scan-fresh":
+                try:
+                    req = json.loads(body.decode("utf-8")) if body.strip() else {}
+                except Exception:
+                    req = {}
+                existing = [x["mint"] for x in (_query_launches(live_db, 50, "").get("launches") or ())]
+                fresh = on_demand.fetch_fresh_mainnet_mint(skip_mints=existing)
+                if not fresh:
+                    self._send_json(502, {"ok": False, "error": "Could not fetch fresh Solana pool right now"})
+                    return
+                res = on_demand.scan_token(fresh["mint"], live_db=live_db, lang=req.get("lang", "ru"), force=True)
+                if res.get("ok"):
+                    res["fresh_pool_meta"] = fresh
+                self._send_json(200 if res.get("ok") else 400, res)
+                return
+
             if parsed.path != "/mcp":
                 self._send_json(404, {"error": "not found"})
                 return
-            length = int(self.headers.get("Content-Length") or 0)
-            body = self.rfile.read(min(length, 1_000_000))
             try:
                 req = json.loads(body.decode("utf-8"))
             except Exception as e:
@@ -268,7 +309,8 @@ def _query_launches(live_db: Path, limit=50, quadrant=""):
                            s2.trap_risk_pct, s2.organicity, s2.quadrant, s2.level_v2, s2.flags, s2.waterfall,
                            {'o.graduated, o.rest_spent, o.rest_net' if has_out else 'NULL, NULL, NULL'},
                            {'f.n_cluster, f.n_early' if has_f1 else 'NULL, NULL'},
-                           {'f2.cex_clusters' if has_f2 else 'NULL'}
+                           {'f2.cex_clusters' if has_f2 else 'NULL'},
+                           s2.features_v2
                     from scores s
                     left join scores_v2 s2 using(mint)
                     {'left join outcomes o using(mint)' if has_out else ''}
@@ -291,7 +333,12 @@ def _query_launches(live_db: Path, limit=50, quadrant=""):
             }
             if has_v2:
                 cex_cl = json.loads(r[19]) if r[19] else []
+                fv2_row = json.loads(r[20]) if r[20] else {}
                 d.update({
+                    "launchpad": fv2_row.get("launchpad") or "pump.fun",
+                    "scan_mode": fv2_row.get("scan_mode") or "mirage",
+                    "fdv_usd": fv2_row.get("fdv_usd"),
+                    "liquidity_usd": fv2_row.get("liquidity_usd"),
                     "trap_risk_pct": r[8] if r[8] is not None else round(float(r[5]) * 100, 1),
                     "organicity": r[9] if r[9] is not None else 50.0,
                     "quadrant": r[10] or ("LETHAL_TRAP" if r[6] == "red" else "ORGANIC"),
