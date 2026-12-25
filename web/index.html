@@ -1,392 +1,380 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>ClusterPulse v2 — Live Solana Launch Forensics</title>
+<title>ClusterPulse v2 — Проверка запусков Solana</title>
 <style>
   :root {
-    --bg: #0b1020; --card: #131b30; --card2: #1a243e; --border: #2b3a60;
+    --bg: #0b1020; --card: #121a2f; --card2: #19233d; --border: #273454;
     --text: #f8fafc; --muted: #94a3b8; --dim: #64748b;
     --green: #10b981; --red: #f43f5e; --amber: #f59e0b; --cyan: #22d3ee; --purple: #a855f7;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
-  header { padding: 18px 24px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; background: linear-gradient(90deg, #0b1020 0%, #101a34 100%); }
-  .brand { display: flex; align-items: center; gap: 12px; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 12px var(--cyan); animation: pulse 2s infinite; }
-  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
-  h1 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
-  .sub { font-size: 12px; color: var(--muted); }
-  .pills { display: flex; gap: 8px; flex-wrap: wrap; }
-  .pill { font-size: 12px; padding: 5px 10px; border-radius: 999px; background: var(--card2); border: 1px solid var(--border); color: var(--muted); }
-  .pill strong { color: var(--text); }
-  .pill.cyan { border-color: var(--cyan); color: var(--cyan); }
-  .pill.red { border-color: var(--red); color: var(--red); }
-  .pill.green { border-color: var(--green); color: var(--green); }
-  .pill.purple { border-color: var(--purple); color: var(--purple); }
-  main { max-width: 1400px; margin: 0 auto; padding: 20px 24px; display: grid; grid-template-columns: 1.45fr 1fr; gap: 18px; }
-  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
-  .col { display: flex; flex-direction: column; gap: 18px; }
-  .panel { background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
-  .panel-hd { padding: 13px 18px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-  .panel-hd h2 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--cyan); }
-  .filters { display: flex; gap: 6px; flex-wrap: wrap; }
-  button.flt, button.act { background: var(--card2); color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; font-weight: 600; transition: all .15s; }
-  button.flt.active, button.act:hover { border-color: var(--cyan); color: var(--text); background: #0e3a4c; }
-  button.act.green { border-color: var(--green); color: var(--green); }
-  button.act.green:hover { background: rgba(16,185,129,.2); color: #fff; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th { text-align: left; padding: 10px 14px; font-size: 11px; color: var(--dim); text-transform: uppercase; border-bottom: 1px solid var(--border); }
-  td { padding: 11px 14px; border-bottom: 1px solid #1d2846; vertical-align: middle; }
-  tr.row { cursor: pointer; transition: background 0.15s; }
-  tr.row:hover, tr.row.selected { background: var(--card2); }
-  .sym { font-weight: 700; color: var(--text); }
-  .mint { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--dim); }
-  .qbadge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; }
-  .q-LETHAL_TRAP { background: rgba(244,63,94,.2); color: var(--red); border: 1px solid var(--red); }
-  .q-HOT_RISK { background: rgba(245,158,11,.2); color: var(--amber); border: 1px solid var(--amber); }
-  .q-ORGANIC { background: rgba(16,185,129,.18); color: var(--green); border: 1px solid var(--green); }
-  .q-BOT_CHURN { background: rgba(148,163,184,.16); color: var(--muted); border: 1px solid var(--dim); }
-  .flag { display: inline-block; font-size: 10px; padding: 2px 6px; border-radius: 4px; background: rgba(244,63,94,.16); color: #fda4af; margin: 2px 3px 0 0; font-family: ui-monospace, monospace; }
-  .detail { padding: 16px 18px; display: flex; flex-direction: column; gap: 15px; }
-  .meter-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .meter { background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
-  .meter .k { font-size: 11px; color: var(--muted); text-transform: uppercase; }
-  .meter .v { font-size: 24px; font-weight: 800; margin-top: 4px; }
-  .wf-item { display: grid; grid-template-columns: 160px 1fr 56px; align-items: center; gap: 10px; font-size: 12px; margin-bottom: 8px; }
-  .wf-bar-wrap { background: #0d1428; height: 14px; border-radius: 4px; overflow: hidden; }
-  .wf-bar { height: 100%; border-radius: 4px; }
-  svg#graph { width: 100%; height: 220px; background: #0d1428; border: 1px solid var(--border); border-radius: 10px; }
-  svg#scatter { width: 100%; height: 215px; background: #0d1428; border-radius: 10px; display: block; }
-  .att-box { background: #0d1428; border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-size: 12px; }
-  .att-box.clean { border-color: var(--green); background: rgba(16,185,129,.08); }
-  .att-box.trap { border-color: var(--red); background: rgba(244,63,94,.08); }
-  .fg-card { background: rgba(244,63,94,.12); border: 1px solid var(--red); border-radius: 10px; padding: 10px 12px; font-size: 12px; margin-bottom: 8px; }
-  .x402-log { background: #090e1c; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: ui-monospace, monospace; font-size: 11px; color: #cbd5e1; white-space: pre-wrap; max-height: 120px; overflow-y: auto; }
-  .muted-empty { color: var(--dim); font-size: 13px; text-align: center; padding: 20px 10px; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
+  .wrap { max-width: 1140px; margin: 0 auto; padding: 20px 18px 40px; }
+
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); }
+  h1 { margin: 0; font-size: 20px; }
+  .sub { font-size: 13px; color: var(--muted); }
+  .kpis { display: flex; gap: 10px; flex-wrap: wrap; }
+  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 8px 14px; min-width: 116px; }
+  .kpi .lbl { font-size: 11px; color: var(--muted); }
+  .kpi .val { font-size: 19px; font-weight: 800; margin-top: 2px; }
+
+  .alert-banner { display: none; background: rgba(244,63,94,.14); border: 1px solid var(--red); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; font-size: 14px; }
+  .alert-banner strong { color: #fda4af; }
+
+  .grid { display: grid; grid-template-columns: 360px 1fr; gap: 18px; align-items: start; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+
+  .panel { background: var(--card); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+  .panel-hd { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .panel-hd h2 { margin: 0; font-size: 14px; color: var(--muted); font-weight: 700; }
+
+  .list { display: flex; flex-direction: column; }
+  .item { padding: 13px 16px; border-bottom: 1px solid #1b2540; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; transition: background .12s; }
+  .item:last-child { border-bottom: none; }
+  .item:hover { background: var(--card2); }
+  .item.active { background: #1c2a4a; border-left: 3px solid var(--cyan); padding-left: 13px; }
+  .item-sym { font-size: 15px; font-weight: 800; }
+  .item-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+  .tag { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .tag-red { background: rgba(244,63,94,.18); color: #fb7185; border: 1px solid rgba(244,63,94,.5); }
+  .tag-amber { background: rgba(245,158,11,.18); color: #fbbf24; border: 1px solid rgba(245,158,11,.5); }
+  .tag-green { background: rgba(16,185,129,.18); color: #34d399; border: 1px solid rgba(16,185,129,.5); }
+  .tag-gray { background: rgba(148,163,184,.15); color: var(--muted); border: 1px solid var(--border); }
+
+  .card-body { padding: 20px; display: flex; flex-direction: column; gap: 18px; }
+
+  .verdict { border-radius: 14px; padding: 16px 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .verdict.red { background: rgba(244,63,94,.15); border: 1px solid var(--red); }
+  .verdict.amber { background: rgba(245,158,11,.14); border: 1px solid var(--amber); }
+  .verdict.green { background: rgba(16,185,129,.14); border: 1px solid var(--green); }
+  .verdict.gray { background: var(--card2); border: 1px solid var(--border); }
+  .verdict-title { font-size: 20px; font-weight: 800; }
+  .verdict-desc { font-size: 13px; color: #cbd5e1; margin-top: 3px; }
+
+  .bars { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 560px) { .bars { grid-template-columns: 1fr; } }
+  .bar-box { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 13px 15px; }
+  .bar-top { display: flex; justify-content: space-between; align-items: baseline; }
+  .bar-lbl { font-size: 13px; color: var(--muted); font-weight: 600; }
+  .bar-num { font-size: 22px; font-weight: 800; }
+  .track { height: 8px; background: #0c1326; border-radius: 999px; overflow: hidden; margin: 8px 0 6px; }
+  .fill { height: 100%; border-radius: 999px; }
+  .bar-hint { font-size: 12px; color: var(--muted); }
+
+  .sec-title { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 10px; }
+  .reasons { display: flex; flex-direction: column; gap: 8px; }
+  .reason { background: var(--card2); border-radius: 10px; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
+  .reason-delta { font-weight: 800; font-size: 14px; white-space: nowrap; }
+
+  .clean-note { background: rgba(16,185,129,.1); border: 1px solid rgba(16,185,129,.35); color: #6ee7b7; border-radius: 10px; padding: 12px 14px; font-size: 13px; }
+  svg.viz { width: 100%; height: 210px; background: #0c1326; border: 1px solid var(--border); border-radius: 12px; display: block; }
+
+  details { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 12px 15px; }
+  summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--cyan); user-select: none; }
+  .tech { margin-top: 14px; display: flex; flex-direction: column; gap: 14px; font-size: 12px; color: var(--muted); }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  button.btn { background: #0e3a4c; color: var(--text); border: 1px solid var(--cyan); border-radius: 8px; padding: 7px 12px; font-size: 12px; font-weight: 700; cursor: pointer; }
+  button.btn:hover { background: #145068; }
+  .log { background: #090e1c; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: ui-monospace, monospace; font-size: 11px; color: #cbd5e1; white-space: pre-wrap; margin-top: 8px; }
 </style>
 </head>
 <body>
-<header>
-  <div class="brand">
-    <div class="dot"></div>
-    <div>
-      <h1>ClusterPulse v2 <span style="color:var(--cyan);font-weight:500;">Live Forensics</span></h1>
-      <div class="sub">0-RPC Mirage · CEX Time Nodes · 7d Cabal Graph · 2D TreeSHAP · PumpSwap Guard · SAS/Ed25519 Attestations · MCP + x402</div>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="dot"></div>
+      <div>
+        <h1>ClusterPulse v2</h1>
+        <div class="sub">Проверка новых токенов Solana за 10 секунд — где живые люди, а где бандл и ловушка</div>
+      </div>
     </div>
-  </div>
-  <div class="pills" id="stats-pills">
-    <span class="pill">Scored: <strong id="st-total">0</strong></span>
-    <span class="pill red">Lethal Traps: <strong id="st-traps">0</strong></span>
-    <span class="pill green">Saved SOL: <strong id="st-saved">0</strong></span>
-    <span class="pill cyan">Cabal Edges: <strong id="st-cabal">0</strong></span>
-    <span class="pill purple">SAS Attestations: <strong id="st-att">0</strong></span>
-    <span class="pill">Fake Grads: <strong id="st-fg">0</strong></span>
-    <span class="pill">x402 Paid: <strong id="st-x402">0</strong></span>
-  </div>
-</header>
+    <div class="kpis">
+      <div class="kpi"><div class="lbl">Проверено</div><div class="val" id="k-total">—</div></div>
+      <div class="kpi"><div class="lbl">Поймано ловушек</div><div class="val" style="color:var(--red);" id="k-traps">—</div></div>
+      <div class="kpi"><div class="lbl">Спасено SOL</div><div class="val" style="color:var(--green);" id="k-saved">—</div></div>
+    </div>
+  </header>
 
-<main>
-  <div class="col">
+  <div class="alert-banner" id="fg-banner"></div>
+
+  <div class="grid">
     <section class="panel">
       <div class="panel-hd">
-        <h2>2D Risk x Organicity Map (Click any launch dot)</h2>
-        <span class="sub">Separates high-organicity plays from lethal traps</span>
+        <h2>Свежие запуски</h2>
+        <span style="font-size:12px;color:var(--dim);">кликни для разбора</span>
       </div>
-      <div style="padding:12px 16px;">
-        <svg id="scatter" viewBox="0 0 640 215"></svg>
+      <div class="list" id="launch-list">
+        <div style="padding:24px;text-align:center;color:var(--dim);">Загрузка...</div>
       </div>
     </section>
 
     <section class="panel">
-      <div class="panel-hd">
-        <h2>Live Launch Tape (T+10s)</h2>
-        <div class="filters">
-          <button class="flt active" data-q="">All</button>
-          <button class="flt" data-q="LETHAL_TRAP">Lethal Trap</button>
-          <button class="flt" data-q="HOT_RISK">Hot Risk</button>
-          <button class="flt" data-q="ORGANIC">Organic</button>
-          <button class="flt" data-q="BOT_CHURN">Bot Churn</button>
-        </div>
-      </div>
-      <div style="overflow-x:auto;">
-        <table>
-          <thead>
-            <tr><th>Token</th><th>2D Quadrant</th><th>Trap Risk</th><th>Organicity</th><th>0-RPC / Cabal Signals</th></tr>
-          </thead>
-          <tbody id="tape-body">
-            <tr><td colspan="5" class="muted-empty">Waiting for scored launches...</td></tr>
-          </tbody>
-        </table>
+      <div class="card-body" id="detail-card">
+        <div style="padding:36px;text-align:center;color:var(--dim);">Выбери токен слева</div>
       </div>
     </section>
   </div>
-
-  <aside class="col">
-    <section class="panel">
-      <div class="panel-hd">
-        <h2 id="det-title">Select a launch</h2>
-        <div style="display:flex;gap:6px;align-items:center;">
-          <span class="mint" id="det-mint"></span>
-          <button class="act green" id="btn-x402" onclick="testX402()" style="display:none;">Test x402 ($0.001)</button>
-        </div>
-      </div>
-      <div class="detail" id="det-body">
-        <div class="muted-empty">Click any token row or dot to inspect its TreeSHAP waterfall, 0-RPC Mirage fingerprints, CEX Time Nodes, Cabal graph, and SAS/Ed25519 Attestation.</div>
-      </div>
-    </section>
-
-    <section class="panel">
-      <div class="panel-hd">
-        <h2 style="color:var(--red);">PumpSwap Fake Graduation &amp; LP Drain Alerts</h2>
-      </div>
-      <div class="detail" id="fg-body" style="padding-top:12px;">
-        <div class="muted-empty">No PumpSwap Fake Graduation alerts yet.</div>
-      </div>
-    </section>
-  </aside>
-</main>
+</div>
 
 <script>
-let curQuad = "";
+let launches = [];
 let selectedMint = null;
-let lastLaunches = [];
 
 function esc(s) {
   return String(s ?? "").replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 }
 
-async function fetchStats() {
-  try {
-    const r = await fetch("/api/stats");
-    const st = await r.json();
-    document.getElementById("st-total").textContent = st.total_scored ?? 0;
-    document.getElementById("st-traps").textContent = (st.quadrants && st.quadrants.LETHAL_TRAP) || 0;
-    document.getElementById("st-saved").textContent = (st.saved_sol_est ?? 0) + " SOL";
-    document.getElementById("st-cabal").textContent = st.cabal_edges ?? 0;
-    document.getElementById("st-att").textContent = (st.attestations ?? 0) + " (" + (st.clean_certs ?? 0) + " clean)";
-    document.getElementById("st-fg").textContent = st.fake_graduations ?? 0;
-    document.getElementById("st-x402").textContent = (st.x402 && st.x402.paid_calls) || 0;
-  } catch (e) {}
+const QUAD = {
+  ORGANIC:     { cls: "green", tag: "Чистый",       title: "Похоже на чистый запуск",       desc: "Зашли живые кошельки с разных терминалов, бандлов и связок не нашли." },
+  HOT_RISK:    { cls: "amber", tag: "Осторожно",    title: "Риск есть, но спрос живой",     desc: "Есть ранний выкуп, но и много живых покупателей. Заходить только малым сайзом." },
+  BOT_CHURN:   { cls: "gray",  tag: "Боты",         title: "Боты гоняют воздух",            desc: "Живых трейдеров почти нет — объём искусственный." },
+  LETHAL_TRAP: { cls: "red",   tag: "Ловушка",      title: "НЕ ЛЕЗЬ — Высокий риск слива",  desc: "Запуск выглядит как скоординированная схема: боты, бандл или старая банда." },
+};
+
+const REASON_RU = {
+  all_in_burners:   "Боты зашли почти на весь свой баланс (одноразовые кошельки)",
+  uniform_pre_bal:  "У ранних покупателей подозрительно одинаковые балансы SOL",
+  jito_bundle:      "Jito-бандл: покупки легли подряд сразу за созданием токена",
+  copaid_feepayer:  "Один общий кошелёк оплатил газ за разных покупателей",
+  shared_alt:       "Боты использовали общую таблицу адресов (ALT)",
+  repeat_cabal:     "Банда-повтор: эти кошельки уже вместе заходили на прошлых запусках",
+  uri_reused:       "Повтор шаблона: та же картинка/метадата уже была за последние 24ч",
+  router_diversity: "Заходили живые люди с разных терминалов (Photon, Axiom, GMGN…)",
+  cashback_coin:    "Включён кэшбэк трейдерам (дев не фармит комиссию)",
+  dev_supply:       "Сколько сапплая выкупил сам дев в первом блоке",
+  nondev_s0:        "Выкуп другими кошельками в первом блоке",
+  s2_supply:        "Выкуп за первые 3 слота на старте",
+  n_wal_10s:        "Активность кошельков в первые 10 секунд",
+  net_supply_10s:   "Чистый выкуп сапплая за 10 секунд",
+  dev_prev_30d:     "История запусков этого дева за 30 дней",
+};
+
+function humanReason(wf) {
+  return REASON_RU[wf.key] || wf.label;
 }
 
-async function fetchFakeGrads() {
+async function loadAll() {
   try {
-    const r = await fetch("/api/fake-grads");
-    const d = await r.json();
-    const box = document.getElementById("fg-body");
-    if (!d.alerts || !d.alerts.length) {
-      box.innerHTML = '<div class="muted-empty">No PumpSwap Fake Graduation alerts yet.</div>';
-      return;
+    const [st, ls, fg] = await Promise.all([
+      fetch("/api/stats").then(r => r.json()),
+      fetch("/api/launches?limit=40").then(r => r.json()),
+      fetch("/api/fake-grads").then(r => r.json()),
+    ]);
+    document.getElementById("k-total").textContent = st.total_scored ?? 0;
+    document.getElementById("k-traps").textContent = (st.quadrants && st.quadrants.LETHAL_TRAP) || 0;
+    document.getElementById("k-saved").textContent = "+" + (st.saved_sol_est ?? 0) + " SOL";
+
+    const banner = document.getElementById("fg-banner");
+    if (fg.alerts && fg.alerts.length) {
+      const a = fg.alerts[0];
+      banner.style.display = "block";
+      banner.innerHTML = `<strong>Фейк-миграция на PumpSwap!</strong> Токен <span class="mono">${esc((a.mint||"").slice(0,8))}…</span>: залили <strong>${Number(a.quote_sol||0).toFixed(0)} SOL</strong> вручную в обход кривой Pump.fun (LP у скамера — может выдернуть в любой момент).`;
+    } else {
+      banner.style.display = "none";
     }
-    box.innerHTML = d.alerts.slice(0, 6).map(a => `
-      <div class="fg-card">
-        <div><strong>${esc(a.kind)}</strong> · <span class="mono">${esc((a.mint || a.pool || "").slice(0, 10))}…</span> · <strong>${Number(a.quote_sol || 0).toFixed(1)} SOL</strong></div>
-        <div style="color:#fda4af;margin-top:4px;">${esc(a.reason)}</div>
-      </div>
-    `).join("");
+
+    launches = ls.launches || [];
+    renderList();
+    if (!selectedMint && launches.length) selectToken(launches[0].mint);
   } catch (e) {}
 }
 
-function renderScatter(list) {
-  const svg = document.getElementById("scatter");
-  const W = 640, H = 215, padL = 46, padR = 16, padT = 14, padB = 26;
-  const pw = W - padL - padR, ph = H - padT - padB;
-  const xOf = r => padL + (Math.min(100, Math.max(0, r)) / 100) * pw;
-  const yOf = o => padT + (1 - Math.min(100, Math.max(0, o)) / 100) * ph;
-  const mx = xOf(25), my = yOf(55);
-  const qCol = { ORGANIC: "#10b981", HOT_RISK: "#f59e0b", BOT_CHURN: "#94a3b8", LETHAL_TRAP: "#f43f5e" };
-  let out = `
-    <rect x="${padL}" y="${padT}" width="${mx - padL}" height="${my - padT}" fill="rgba(16,185,129,.11)"/>
-    <rect x="${mx}" y="${padT}" width="${padL + pw - mx}" height="${my - padT}" fill="rgba(245,158,11,.10)"/>
-    <rect x="${padL}" y="${my}" width="${mx - padL}" height="${padT + ph - my}" fill="rgba(100,116,139,.10)"/>
-    <rect x="${mx}" y="${my}" width="${padL + pw - mx}" height="${padT + ph - my}" fill="rgba(244,63,94,.14)"/>
-    <rect x="${padL}" y="${padT}" width="${pw}" height="${ph}" fill="none" stroke="#2b3a60"/>
-    <line x1="${mx}" y1="${padT}" x2="${mx}" y2="${padT + ph}" stroke="#2b3a60" stroke-dasharray="4 4"/>
-    <line x1="${padL}" y1="${my}" x2="${padL + pw}" y2="${my}" stroke="#2b3a60" stroke-dasharray="4 4"/>
-    <text x="${padL + 8}" y="${padT + 14}" fill="#10b981" font-size="10" font-weight="700">ORGANIC</text>
-    <text x="${padL + pw - 8}" y="${padT + 14}" text-anchor="end" fill="#f59e0b" font-size="10" font-weight="700">HOT RISK</text>
-    <text x="${padL + 8}" y="${padT + ph - 8}" fill="#94a3b8" font-size="10" font-weight="700">BOT CHURN</text>
-    <text x="${padL + pw - 8}" y="${padT + ph - 8}" text-anchor="end" fill="#f43f5e" font-size="10" font-weight="700">LETHAL TRAP</text>
-    <text x="${padL + pw/2}" y="${H - 6}" text-anchor="middle" fill="#94a3b8" font-size="10">Trap Risk (%) →</text>
-    <text x="12" y="${padT + ph/2}" transform="rotate(-90 12 ${padT + ph/2})" text-anchor="middle" fill="#22d3ee" font-size="10">Organicity ↑</text>
-  `;
-  list.forEach(item => {
-    const cx = xOf(item.trap_risk_pct || 0);
-    const cy = yOf(item.organicity || 0);
-    const col = qCol[item.quadrant] || "#22d3ee";
-    const sel = item.mint === selectedMint;
-    out += `<g style="cursor:pointer" onclick="selectMint('${esc(item.mint)}')">
-      <circle cx="${cx}" cy="${cy}" r="${sel ? 9 : 6}" fill="${col}" stroke="${sel ? '#ffffff' : '#0b1020'}" stroke-width="${sel ? 2.5 : 1.5}"/>
-      <text x="${cx}" y="${cy - 10}" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="700">$${esc(item.symbol || '')}</text>
-    </g>`;
-  });
-  svg.innerHTML = out;
-}
-
-function renderTape(list) {
-  lastLaunches = list;
-  renderScatter(list);
-  const tb = document.getElementById("tape-body");
-  if (!list.length) {
-    tb.innerHTML = '<tr><td colspan="5" class="muted-empty">No launches match filter.</td></tr>';
+function renderList() {
+  const box = document.getElementById("launch-list");
+  if (!launches.length) {
+    box.innerHTML = '<div style="padding:24px;text-align:center;color:var(--dim);">Пока нет запусков</div>';
     return;
   }
-  tb.innerHTML = list.map(item => {
-    const sel = item.mint === selectedMint ? " selected" : "";
-    const riskCol = item.trap_risk_pct >= 35 ? "var(--red)" : (item.trap_risk_pct >= 12 ? "var(--amber)" : "var(--green)");
-    const orgCol = item.organicity >= 55 ? "var(--green)" : (item.organicity >= 35 ? "var(--amber)" : "var(--red)");
-    const flags = (item.flags || []).map(f => `<span class="flag">${esc(f)}</span>`).join("")
-      + (item.cex_time_nodes_n ? `<span class="flag" style="background:rgba(245,158,11,.2);color:var(--amber);">cex_time_node×${item.cex_time_nodes_n}</span>` : "");
+  box.innerHTML = launches.map(it => {
+    const q = QUAD[it.quadrant] || QUAD.BOT_CHURN;
+    const act = it.mint === selectedMint ? " active" : "";
     return `
-      <tr class="row${sel}" onclick="selectMint('${esc(item.mint)}')">
-        <td><div class="sym">$${esc(item.symbol || "?")}</div><div class="mint">${esc(item.mint.slice(0,6))}…${esc(item.mint.slice(-4))}</div></td>
-        <td><span class="qbadge q-${esc(item.quadrant)}">${esc(item.quadrant)}</span></td>
-        <td style="font-weight:700;color:${riskCol};">${Number(item.trap_risk_pct).toFixed(1)}%</td>
-        <td style="font-weight:700;color:${orgCol};">${Number(item.organicity).toFixed(0)}/100</td>
-        <td>${flags || '<span style="color:var(--green);font-size:11px;">clean · cert eligible</span>'}</td>
-      </tr>`;
+      <div class="item${act}" onclick="selectToken('${esc(it.mint)}')">
+        <div>
+          <div class="item-sym">$${esc(it.symbol || "?")}</div>
+          <div class="item-sub">Риск ${Number(it.trap_risk_pct).toFixed(0)}% · Органика ${Number(it.organicity).toFixed(0)}/100</div>
+        </div>
+        <span class="tag tag-${q.cls}">${q.tag}</span>
+      </div>`;
   }).join("");
-  if (!selectedMint && list.length) selectMint(list[0].mint);
 }
 
-async function fetchLaunches() {
-  try {
-    const url = "/api/launches?limit=60" + (curQuad ? "&quadrant=" + encodeURIComponent(curQuad) : "");
-    const r = await fetch(url);
-    const d = await r.json();
-    renderTape(d.launches || []);
-  } catch (e) {}
-}
-
-function renderGraphSVG(g) {
+function renderGraph(g) {
   const nodes = (g && g.nodes) || [];
   const edges = (g && g.edges) || [];
-  if (!nodes.length) return '<div class="muted-empty" style="padding:14px;">No cluster edges recorded for this mint.</div>';
-  const W = 440, H = 220, cx = W / 2, cy = H / 2, rad = 76;
+  if (!edges.length) {
+    return '<div class="clean-note">Связей с девом, пачек вывода с биржи и повторов банд не обнаружено.</div>';
+  }
+  const W = 560, H = 210, cx = W / 2, cy = H / 2, rad = 72;
   const pos = {};
   nodes.forEach((n, i) => {
-    if (i === 0) { pos[n.id] = [cx, cy]; }
+    if (i === 0) pos[n.id] = [cx, cy];
     else {
       const a = (2 * Math.PI * (i - 1)) / Math.max(1, nodes.length - 1);
       pos[n.id] = [cx + rad * Math.cos(a), cy + rad * Math.sin(a)];
     }
   });
-  const roleCol = { dev: "#f43f5e", dev_funder: "#f59e0b", dev_cluster: "#fb7185", cex_time_node: "#f59e0b", cex_buyer: "#fbbf24", cabal: "#a855f7", hop2_root: "#ef4444", transit_burner: "#f97316" };
+  const colMap = { dev: "#f43f5e", dev_funder: "#f59e0b", dev_cluster: "#fb7185", cex_time_node: "#f59e0b", cex_buyer: "#fbbf24", cabal: "#a855f7" };
   const eSvg = edges.map(e => {
     const p1 = pos[e.source], p2 = pos[e.target];
     if (!p1 || !p2) return "";
     const col = e.kind === "cabal_cotrade" ? "#a855f7" : (e.kind === "cex_time_node" ? "#f59e0b" : "#f43f5e");
-    return `<line x1="${p1[0]}" y1="${p1[1]}" x2="${p2[0]}" y2="${p2[1]}" stroke="${col}" stroke-width="2" stroke-opacity="0.85"/>`;
+    return `<line x1="${p1[0]}" y1="${p1[1]}" x2="${p2[0]}" y2="${p2[1]}" stroke="${col}" stroke-width="2.2" stroke-opacity=".85"/>`;
   }).join("");
   const nSvg = nodes.map(n => {
     const p = pos[n.id];
-    const col = roleCol[n.role] || "#22d3ee";
+    const col = colMap[n.role] || "#22d3ee";
+    const r = (n.role === "dev" || n.role === "cex_time_node") ? 15 : 10;
     return `<g>
-      <circle cx="${p[0]}" cy="${p[1]}" r="${n.role === 'dev' || n.role === 'cex_time_node' ? 15 : 10}" fill="#131b30" stroke="${col}" stroke-width="2.4"/>
-      <text x="${p[0]}" y="${p[1] + 22}" text-anchor="middle" fill="#cbd5e1" font-size="9">${esc(n.label.slice(0, 18))}</text>
+      <circle cx="${p[0]}" cy="${p[1]}" r="${r}" fill="#121a2f" stroke="${col}" stroke-width="2.5"/>
+      <text x="${p[0]}" y="${p[1] + r + 13}" text-anchor="middle" fill="#cbd5e1" font-size="10">${esc(n.label.slice(0, 20))}</text>
     </g>`;
   }).join("");
-  return `<svg id="graph" viewBox="0 0 ${W} ${H}">${eSvg}${nSvg}</svg>`;
+  const notes = [];
+  if (g.dev_cluster_size) notes.push(`кластер дева: ${g.dev_cluster_size} кош.`);
+  if (g.cex_time_nodes && g.cex_time_nodes.length) notes.push(`пачка с биржи: ${g.cex_time_nodes[0].cex} (${g.cex_time_nodes[0].wallets.length} кош.)`);
+  if (g.cabal_wallets && g.cabal_wallets.length) notes.push(`банда-повтор: ${g.cabal_wallets.length} кош.`);
+  return `
+    <svg class="viz" viewBox="0 0 ${W} ${H}">${eSvg}${nSvg}</svg>
+    <div style="font-size:12px;color:var(--muted);margin-top:6px;">Найдено: ${esc(notes.join(" · "))}</div>`;
 }
 
-async function selectMint(mint) {
+function renderScatterSVG() {
+  const W = 560, H = 180, pL = 38, pR = 14, pT = 14, pB = 22;
+  const pw = W - pL - pR, ph = H - pT - pB;
+  const xOf = r => pL + (Math.min(100, Math.max(0, r)) / 100) * pw;
+  const yOf = o => pT + (1 - Math.min(100, Math.max(0, o)) / 100) * ph;
+  const mx = xOf(25), my = yOf(55);
+  const qCol = { ORGANIC: "#10b981", HOT_RISK: "#f59e0b", BOT_CHURN: "#94a3b8", LETHAL_TRAP: "#f43f5e" };
+  let s = `
+    <rect x="${pL}" y="${pT}" width="${mx - pL}" height="${my - pT}" fill="rgba(16,185,129,.12)"/>
+    <rect x="${mx}" y="${pT}" width="${pL + pw - mx}" height="${my - pT}" fill="rgba(245,158,11,.10)"/>
+    <rect x="${pL}" y="${my}" width="${mx - pL}" height="${pT + ph - my}" fill="rgba(100,116,139,.10)"/>
+    <rect x="${mx}" y="${my}" width="${pL + pw - mx}" height="${pT + ph - my}" fill="rgba(244,63,94,.14)"/>
+    <line x1="${mx}" y1="${pT}" x2="${mx}" y2="${pT + ph}" stroke="#2b3a60" stroke-dasharray="4 4"/>
+    <line x1="${pL}" y1="${my}" x2="${pL + pw}" y2="${my}" stroke="#2b3a60" stroke-dasharray="4 4"/>
+    <text x="${pL+6}" y="${pT+13}" fill="#10b981" font-size="10" font-weight="700">Чистые</text>
+    <text x="${pL+pw-6}" y="${pT+ph-6}" text-anchor="end" fill="#f43f5e" font-size="10" font-weight="700">Ловушки</text>
+    <text x="${pL+pw/2}" y="${H-5}" text-anchor="middle" fill="#94a3b8" font-size="10">Риск (%) →</text>`;
+  launches.forEach(it => {
+    const cx = xOf(it.trap_risk_pct || 0), cy = yOf(it.organicity || 0);
+    const sel = it.mint === selectedMint;
+    s += `<g style="cursor:pointer" onclick="selectToken('${esc(it.mint)}')">
+      <circle cx="${cx}" cy="${cy}" r="${sel ? 8 : 5.5}" fill="${qCol[it.quadrant]||'#22d3ee'}" stroke="${sel?'#fff':'#0b1020'}" stroke-width="2"/>
+      <text x="${cx}" y="${cy-9}" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="700">$${esc(it.symbol)}</text>
+    </g>`;
+  });
+  return `<svg class="viz" style="height:180px;" viewBox="0 0 ${W} ${H}">${s}</svg>`;
+}
+
+async function selectToken(mint) {
   selectedMint = mint;
-  renderScatter(lastLaunches);
-  document.getElementById("btn-x402").style.display = "inline-block";
+  renderList();
   try {
-    const r = await fetch("/api/token/" + encodeURIComponent(mint));
-    const d = await r.json();
-    document.getElementById("det-title").textContent = "$" + (d.symbol || "?") + " — " + (d.action || d.quadrant || "");
-    document.getElementById("det-mint").textContent = mint.slice(0, 8) + "…" + mint.slice(-6);
-    const wf = (d.shap_waterfall || []).map(w => {
+    const d = await fetch("/api/token/" + encodeURIComponent(mint)).then(r => r.json());
+    const q = QUAD[d.quadrant] || QUAD.BOT_CHURN;
+    const risk = Number(d.trap_risk_pct ?? 0);
+    const org = Number(d.organicity ?? 0);
+    const riskCol = risk >= 35 ? "var(--red)" : (risk >= 12 ? "var(--amber)" : "var(--green)");
+    const orgCol = org >= 55 ? "var(--green)" : (org >= 35 ? "var(--amber)" : "var(--red)");
+    const fv2 = d.features_v2 || {};
+    const orgHint = org >= 60 ? `Живой спрос: ${fv2.n_progs_10s || 0} разных терминалов` : `Слабая органика: почти одни скрипты/боты`;
+    const riskHint = risk >= 35 ? "Очень высокий шанс дампа в розницу" : (risk >= 12 ? "Есть тревожные признаки" : "Явных признаков ловушки нет");
+
+    const topReasons = (d.shap_waterfall || []).slice(0, 4).map(w => {
       const pos = w.delta_pct >= 0;
-      const pct = Math.min(100, Math.abs(w.delta_pct) * 2.5);
       const col = pos ? "var(--red)" : "var(--green)";
-      return `<div class="wf-item">
-        <div style="color:#cbd5e1;">${esc(w.label)}</div>
-        <div class="wf-bar-wrap"><div class="wf-bar" style="width:${pct}%;background:${col};"></div></div>
-        <div style="text-align:right;font-weight:700;color:${col};">${pos ? "+" : ""}${w.delta_pct}%</div>
+      return `<div class="reason">
+        <span>${esc(humanReason(w))}</span>
+        <span class="reason-delta" style="color:${col};">${pos ? "+" : ""}${w.delta_pct}%</span>
       </div>`;
-    }).join("") || '<div class="muted-empty" style="padding:6px;">No strong SHAP drivers.</div>';
+    }).join("") || '<div class="clean-note">Сильных негативных факторов нет.</div>';
 
     const att = d.attestation;
-    let attHtml = "";
-    if (att) {
-      const cls = att.cert_kind === "CLEAN_LAUNCH_CERT" ? "clean" : (att.cert_kind.includes("TRAP") || att.cert_kind.includes("FAKE") ? "trap" : "");
-      const col = cls === "clean" ? "var(--green)" : (cls === "trap" ? "var(--red)" : "var(--cyan)");
-      attHtml = `
-        <div class="att-box ${cls}">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <strong style="color:${col};">${esc(att.cert_kind)} ${att.verified ? "✓ Ed25519 VERIFIED" : "✗"}</strong>
-            <span class="mono" style="font-size:10px;color:var(--muted);">94B Borsh · mask=0x${Number(att.flags_mask||0).toString(16)}</span>
-          </div>
-          <div class="mono" style="font-size:10px;color:var(--muted);margin-top:6px;">
-            SAS: ${esc((att.sas_program || "").slice(0, 14))}… · Auth: ${esc((att.authority || "").slice(0, 10))}…<br/>
-            Hash: ${esc((att.attestation_hash || "").slice(0, 28))}…<br/>
-            Sig:  ${esc((att.signature || "").slice(0, 28))}…
-          </div>
-        </div>`;
-    }
+    const attLine = att
+      ? `Сертификат: <strong>${esc(att.cert_kind)}</strong> (${att.verified ? "Ed25519 подпись верна ✓" : "ошибка"})\nSAS: ${esc(att.sas_program || "")}\nHash (94B Borsh): ${esc(att.attestation_hash || "")}\nSig: ${esc((att.signature || "").slice(0, 44))}…`
+      : "Аттестация не выпущена";
 
-    const fv2 = d.features_v2 || {};
-    const riskCol = d.trap_risk_pct >= 35 ? "var(--red)" : (d.trap_risk_pct >= 12 ? "var(--amber)" : "var(--green)");
-    const orgCol = d.organicity >= 55 ? "var(--green)" : "var(--amber)";
-    document.getElementById("det-body").innerHTML = `
-      <div class="meter-row">
-        <div class="meter"><div class="k">Trap Risk (v2)</div><div class="v" style="color:${riskCol};">${Number(d.trap_risk_pct ?? 0).toFixed(1)}%</div><div class="sub">v1 GBDT: ${(Number(d.score_v1 ?? 0)*100).toFixed(1)}%</div></div>
-        <div class="meter"><div class="k">Organicity</div><div class="v" style="color:${orgCol};">${Number(d.organicity ?? 0).toFixed(0)}/100</div><div class="sub">Routers: ${fv2.n_progs_10s ?? 0} · All-In: ${fv2.all_in_gt85_share != null ? Math.round(fv2.all_in_gt85_share*100)+'%' : 'n/a'}</div></div>
+    document.getElementById("detail-card").innerHTML = `
+      <div class="verdict ${q.cls}">
+        <div>
+          <div class="verdict-title">$${esc(d.symbol || "?")} — ${q.title}</div>
+          <div class="verdict-desc">${q.desc}</div>
+        </div>
+        <span class="tag tag-${q.cls}" style="font-size:13px;">${d.action === "BLOCK" ? "БЛОКИРОВАТЬ" : (d.action === "CAUTION" ? "ОСТОРОЖНО" : "МОЖНО БРАТЬ")}</span>
       </div>
-      ${attHtml}
+
+      <div class="bars">
+        <div class="bar-box">
+          <div class="bar-top"><span class="bar-lbl">Риск ловушки</span><span class="bar-num" style="color:${riskCol};">${risk.toFixed(1)}%</span></div>
+          <div class="track"><div class="fill" style="width:${Math.min(100, risk)}%;background:${riskCol};"></div></div>
+          <div class="bar-hint">${riskHint}</div>
+        </div>
+        <div class="bar-box">
+          <div class="bar-top"><span class="bar-lbl">Живые люди (Органика)</span><span class="bar-num" style="color:${orgCol};">${org.toFixed(0)} / 100</span></div>
+          <div class="track"><div class="fill" style="width:${Math.min(100, org)}%;background:${orgCol};"></div></div>
+          <div class="bar-hint">${orgHint}</div>
+        </div>
+      </div>
+
       <div>
-        <div style="font-size:11px;color:var(--cyan);text-transform:uppercase;font-weight:700;margin-bottom:8px;">TreeSHAP + 0-RPC Waterfall</div>
-        ${wf}
+        <div class="sec-title">Почему такой вердикт</div>
+        <div class="reasons">${topReasons}</div>
       </div>
+
       <div>
-        <div style="font-size:11px;color:var(--purple);text-transform:uppercase;font-weight:700;margin-bottom:8px;">Cluster / CEX Time Node / Cabal Graph</div>
-        ${renderGraphSVG(d.cluster_graph)}
+        <div class="sec-title">Связи кошельков</div>
+        ${renderGraph(d.cluster_graph)}
       </div>
-      <div id="x402-box" style="display:none;"><div style="font-size:11px;color:var(--green);text-transform:uppercase;font-weight:700;margin-bottom:6px;">Live x402 Protocol Exchange</div><div class="x402-log" id="x402-log"></div></div>
+
+      <details>
+        <summary>Для разработчиков и жюри: 2D-карта, подпись Solana и тест x402</summary>
+        <div class="tech">
+          <div>
+            <div style="margin-bottom:6px;font-weight:700;color:var(--text);">2D-карта всех запусков</div>
+            ${renderScatterSVG()}
+          </div>
+          <div>
+            <div style="margin-bottom:6px;font-weight:700;color:var(--text);">Ончейн-аттестация (Solana Ed25519 / SAS)</div>
+            <div class="log">${attLine}</div>
+          </div>
+          <div>
+            <button class="btn" onclick="runX402()">Проверить x402 оплату ($0.001 USDC)</button>
+            <div class="log" id="x402-out" style="display:none;"></div>
+          </div>
+        </div>
+      </details>
     `;
   } catch (e) {}
 }
 
-async function testX402() {
+async function runX402() {
   if (!selectedMint) return;
-  const box = document.getElementById("x402-box");
-  const log = document.getElementById("x402-log");
-  if (!box || !log) return;
-  box.style.display = "block";
-  log.textContent = "1) GET /api/v2/forensics/" + selectedMint.slice(0, 10) + "… (no payment)\n";
+  const out = document.getElementById("x402-out");
+  out.style.display = "block";
+  out.textContent = "1) Запрос без оплаты -> ждём HTTP 402...\n";
   const r1 = await fetch("/api/v2/forensics/" + encodeURIComponent(selectedMint));
   const j1 = await r1.json();
-  log.textContent += "   <- HTTP " + r1.status + " " + (j1.error || "") + " (price: 0.001 USDC on solana-mainnet)\n";
+  out.textContent += `   Ответ: HTTP ${r1.status} (${j1.error || ""}) — цена 0.001 USDC\n`;
   if (r1.status === 402 && j1.accepts && j1.accepts[0]) {
     const acc = j1.accepts[0];
     const pay = btoa(JSON.stringify({ x402Version: 1, network: acc.network, amount: acc.maxAmountRequired, payTo: acc.payTo, txSignature: "DemoUiSolanaUsdcTx" + Date.now() + "AAAA" }));
-    log.textContent += "2) Retrying with X-PAYMENT header (0.001 USDC settled)...\n";
+    out.textContent += "2) Агент подписывает платёж 0.001 USDC и повторяет запрос...\n";
     const r2 = await fetch("/api/v2/forensics/" + encodeURIComponent(selectedMint), { headers: { "X-PAYMENT": pay } });
     const j2 = await r2.json();
-    log.textContent += "   <- HTTP " + r2.status + " OK · action=" + j2.action + " · trap=" + j2.trap_risk_pct + "% · cert=" + ((j2.attestation && j2.attestation.cert_kind) || "none");
-    fetchStats();
+    out.textContent += `   Ответ: HTTP ${r2.status} OK · вердикт=${j2.action} · риск=${j2.trap_risk_pct}%`;
   }
 }
 
-document.querySelectorAll("button.flt").forEach(btn => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll("button.flt").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-    curQuad = btn.dataset.q;
-    fetchLaunches();
-  });
-});
-
-fetchStats();
-fetchLaunches();
-fetchFakeGrads();
-setInterval(() => { fetchStats(); fetchLaunches(); fetchFakeGrads(); }, 3000);
+loadAll();
+setInterval(loadAll, 5000);
 </script>
 </body>
 </html>
