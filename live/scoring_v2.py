@@ -98,7 +98,13 @@ def compute_organicity(f10, v2):
         health -= 6.0
     health = max(0.0, min(20.0, health))
 
-    return round(max(0.0, min(100.0, router_pts + burner_pts + indep + health)), 1)
+    score = max(0.0, min(100.0, router_pts + burner_pts + indep + health))
+    # Anti-spoofing guard: extreme early supply capture cannot masquerade as high organicity via router-splitting.
+    s0_tot = (f10.get("dev_supply") or 0.0) + (f10.get("nondev_s0") or 0.0)
+    s2_tot = f10.get("s2_supply") or 0.0
+    if s2_tot >= 0.45 or s0_tot >= 0.40:
+        score = min(score, 48.0)
+    return round(score, 1)
 
 
 def evaluate(model, f10, v2, lang="en", compute_shap="auto"):
@@ -155,15 +161,18 @@ def evaluate(model, f10, v2, lang="en", compute_shap="auto"):
         boosts.append(("uri_reused", f"reused metadata URI ({u}x in 24h)",
                        f"повтор IPFS URI ({u}x за 24ч)", f"{u}x", 0.35))
 
-    # Позитивные контр-сигналы (снижают риск ложных срабатываний на живых запусках!)
+    # Позитивные контр-сигналы (снижают риск ложных срабатываний на живых запусках, но демпфируются при экстремальном захвате supply!)
+    s0_tot = (f10.get("dev_supply") or 0.0) + (f10.get("nondev_s0") or 0.0)
+    s2_tot = f10.get("s2_supply") or 0.0
+    spoof_damp = 0.25 if (s2_tot >= 0.45 or s0_tot >= 0.40) else 1.0
     if v2.get("n_progs_10s", 0) >= 4 and v2.get("router_entropy_10s", 0.0) >= 0.75:
         np = v2["n_progs_10s"]
         boosts.append(("router_diversity", f"{np} distinct terminals/routers",
-                       f"{np} разных терминалов", str(np), -0.40))
+                       f"{np} разных терминалов", str(np), -0.40 * spoof_damp))
 
     if v2.get("is_cashback_enabled"):
         boosts.append(("cashback_coin", "cashback enabled (fees -> traders)",
-                       "кэшбэк-монета (комиссии трейдерам)", "on", -0.25))
+                       "кэшбэк-монета (комиссии трейдерам)", "on", -0.25 * spoof_damp))
 
     total_boost_logit = max(-0.8, min(2.2, sum(b[4] for b in boosts)))
     v2_logit = raw_logit + total_boost_logit

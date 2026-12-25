@@ -10,6 +10,28 @@
      (шаблонные скам-фермы и копикэты).
 """
 from collections import defaultdict, deque
+import re
+from urllib.parse import urlsplit
+
+_IPFS_CID_RE = re.compile(r"(?:ipfs://|/ipfs/)([A-Za-z0-9]{20,})", re.I)
+_AR_TX_RE = re.compile(r"(?:ar://|arweave\.net/)([A-Za-z0-9_-]{32,})", re.I)
+
+
+def normalize_uri(uri):
+    """Canonicalizes metadata URI against query-param cache-busters and IPFS/Arweave gateway swaps."""
+    u = (uri or "").strip()
+    if not u:
+        return ""
+    m = _IPFS_CID_RE.search(u)
+    if m:
+        return f"ipfs:{m.group(1)}"
+    m = _AR_TX_RE.search(u)
+    if m:
+        return f"ar:{m.group(1)}"
+    p = urlsplit(u)
+    if p.scheme and p.netloc:
+        return f"{p.scheme.lower()}://{p.netloc.lower()}{p.path.rstrip('/')}"
+    return u.split("?", 1)[0].split("#", 1)[0].rstrip("/").lower()
 
 CABAL_WINDOW_SEC = 7 * 86400
 CABAL_MAX_WALLETS_PER_LAUNCH = 25      # защита от O(n^2) на аномально массовых слотах
@@ -41,6 +63,7 @@ class CabalGraph:
         self.conn = conn
         self.window_sec = window_sec
         self.edges = {}          # (w1, w2) -> [count, last_ts, last_mint]
+        self._node_deg = defaultdict(int)
         self._last_prune = 0
         if conn is not None:
             conn.executescript(CABAL_SCHEMA)
@@ -55,13 +78,33 @@ class CabalGraph:
         ).fetchall()
         for w1, w2, cnt, ts, mint in rows:
             self.edges[(w1, w2)] = [cnt, ts, mint]
+            self._node_deg[w1] += 1
+            self._node_deg[w2] += 1
+
+    def _select_wallets(self, early_wallets, prioritize_known=False):
+        """Deduplicate preserving caller order (NOT Base58 lexicographic) so '111...' decoys cannot evict 'z...' cabal wallets."""
+        seen = set()
+        ordered = []
+        for w in early_wallets:
+            if w and w not in seen:
+                seen.add(w)
+                ordered.append(w)
+        if len(ordered) <= CABAL_MAX_WALLETS_PER_LAUNCH:
+            return sorted(ordered)
+        if prioritize_known:
+            known = [w for w in ordered if self._node_deg.get(w, 0) > 0]
+            rest = [w for w in ordered if self._node_deg.get(w, 0) == 0]
+            picked = (known + rest)[:CABAL_MAX_WALLETS_PER_LAUNCH]
+        else:
+            picked = ordered[:CABAL_MAX_WALLETS_PER_LAUNCH]
+        return sorted(picked)
 
     def check_launch(self, early_wallets, now_ts, min_co_launches=2):
         """Проверка нового запуска на T+10s ДО записи его рёбер. O(k^2), k <= 25 (< 0.1 мс, 0 RPC).
         min_co_launches=2 означает: пара уже встречалась вместе минимум на 2 ПРОШЛЫХ запусках
         (т.е. текущий запуск — 3-й совместный!).
         """
-        ws = sorted(set(early_wallets))[:CABAL_MAX_WALLETS_PER_LAUNCH]
+        ws = self._select_wallets(early_wallets, prioritize_known=True)
         if len(ws) < 2:
             return {
                 "cabal_wallets": [],
@@ -101,7 +144,8 @@ class CabalGraph:
 
     def record_launch(self, mint, ts, early_wallets, is_bot=None):
         """Записывает совместные ранние входы (не-ботов) в 7-дневный граф."""
-        ws = sorted(w for w in set(early_wallets) if not (is_bot and is_bot(w)))[:CABAL_MAX_WALLETS_PER_LAUNCH]
+        filtered = [w for w in early_wallets if not (is_bot and is_bot(w))]
+        ws = self._select_wallets(filtered, prioritize_known=True)
         if len(ws) < 2:
             return
         cutoff = ts - self.window_sec
@@ -118,6 +162,9 @@ class CabalGraph:
                     rec[1] = ts
                     rec[2] = mint
                 else:
+                    if key not in self.edges:
+                        self._node_deg[a] += 1
+                        self._node_deg[ws[j]] += 1
                     rec = self.edges[key] = [1, ts, mint]
                 if self.conn is not None and rec[0] >= 2:      # в SQLite пишем только повторы (экономим диск)
                     batch.append((key[0], key[1], rec[0], int(ts), mint))
@@ -134,11 +181,15 @@ class CabalGraph:
         stale = [k for k, v in self.edges.items() if v[1] < cutoff]
         for k in stale:
             del self.edges[k]
+            self._node_deg[k[0]] = max(0, self._node_deg[k[0]] - 1)
+            self._node_deg[k[1]] = max(0, self._node_deg[k[1]] - 1)
         if len(self.edges) > CABAL_MAX_EDGES:
             # оставляем самые свежие и частые рёбра
             drop = sorted(self.edges.items(), key=lambda kv: (kv[1][0], kv[1][1]))[:len(self.edges) - CABAL_MAX_EDGES]
             for k, _ in drop:
                 del self.edges[k]
+                self._node_deg[k[0]] = max(0, self._node_deg[k[0]] - 1)
+                self._node_deg[k[1]] = max(0, self._node_deg[k[1]] - 1)
         if self.conn is not None:
             self.conn.execute("delete from cabal_edges where last_ts < ?", (int(cutoff),))
 
@@ -204,7 +255,7 @@ class UriTracker:
         self.by_uri = defaultdict(list)
 
     def add_and_count(self, uri, creator, ts):
-        u = (uri or "").strip().lower()
+        u = normalize_uri(uri)
         while self.q and self.q[0][0] < ts - self.span:
             _, old_u, _ = self.q.popleft()
             lst = self.by_uri.get(old_u)
