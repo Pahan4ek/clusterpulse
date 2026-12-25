@@ -3,378 +3,1159 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>ClusterPulse v2 — Проверка запусков Solana</title>
+<title>ClusterPulse v2 — Solana Launch Forensics</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
 <style>
   :root {
-    --bg: #0b1020; --card: #121a2f; --card2: #19233d; --border: #273454;
-    --text: #f8fafc; --muted: #94a3b8; --dim: #64748b;
-    --green: #10b981; --red: #f43f5e; --amber: #f59e0b; --cyan: #22d3ee; --purple: #a855f7;
+    --bg: #06070a;
+    --surf: #0c0e14;
+    --surf2: #12151f;
+    --surf3: #181c29;
+    --line: rgba(255,255,255,0.07);
+    --line2: rgba(255,255,255,0.13);
+    --ink: #f4f6fb;
+    --ink2: #b4bcd0;
+    --muted: #6c7693;
+    --green: #00e599;
+    --green-bg: rgba(0,229,153,0.10);
+    --green-bd: rgba(0,229,153,0.32);
+    --red: #ff3b5c;
+    --red-bg: rgba(255,59,92,0.11);
+    --red-bd: rgba(255,59,92,0.35);
+    --amber: #ffb020;
+    --amber-bg: rgba(255,176,32,0.11);
+    --amber-bd: rgba(255,176,32,0.35);
+    --sky: #38bdf8;
+    --violet: #a78bfa;
+    --violet-bg: rgba(167,139,250,0.12);
+    --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
-  .wrap { max-width: 1140px; margin: 0 auto; padding: 20px 18px 40px; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+  .num { font-variant-numeric: tabular-nums; font-family: var(--mono); }
 
-  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
-  .brand { display: flex; align-items: center; gap: 10px; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); }
-  h1 { margin: 0; font-size: 20px; }
-  .sub { font-size: 13px; color: var(--muted); }
-  .kpis { display: flex; gap: 10px; flex-wrap: wrap; }
-  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 8px 14px; min-width: 116px; }
-  .kpi .lbl { font-size: 11px; color: var(--muted); }
-  .kpi .val { font-size: 19px; font-weight: 800; margin-top: 2px; }
+  /* --- Top Glass Terminal Bar (Axiom / RugCheck style) --- */
+  .topbar {
+    position: sticky; top: 0; z-index: 40;
+    height: 58px;
+    padding: 0 20px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    background: rgba(6,7,10,0.84);
+    backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .logo-box {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: linear-gradient(135deg, rgba(0,229,153,0.18), rgba(56,189,248,0.18));
+    border: 1px solid rgba(56,189,248,0.35);
+    display: grid; place-items: center;
+  }
+  .brand-name { font-size: 15px; font-weight: 800; letter-spacing: -0.02em; }
+  .brand-ver {
+    font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 5px;
+    background: rgba(56,189,248,0.14); color: var(--sky); border: 1px solid rgba(56,189,248,0.28);
+  }
+  .live-dot {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; font-weight: 600; color: var(--green);
+    padding: 4px 9px; border-radius: 999px;
+    background: var(--green-bg); border: 1px solid rgba(0,229,153,0.22);
+  }
+  .live-dot i {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--green);
+    box-shadow: 0 0 8px var(--green); animation: blink 2s infinite;
+  }
+  @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
 
-  .alert-banner { display: none; background: rgba(244,63,94,.14); border: 1px solid var(--red); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; font-size: 14px; }
-  .alert-banner strong { color: #fda4af; }
+  .search-wrap {
+    flex: 1; max-width: 420px; position: relative;
+  }
+  .search-wrap input {
+    width: 100%; height: 36px; padding: 0 36px 0 34px;
+    border-radius: 9px; border: 1px solid var(--line2);
+    background: var(--surf); color: var(--ink); font-size: 13px; font-family: var(--font);
+    outline: none; transition: border-color .15s, background .15s;
+  }
+  .search-wrap input::placeholder { color: var(--muted); }
+  .search-wrap input:focus { border-color: var(--sky); background: var(--surf2); }
+  .search-ic { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 
-  .grid { display: grid; grid-template-columns: 360px 1fr; gap: 18px; align-items: start; }
-  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .top-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .stat-chip {
+    display: flex; align-items: center; gap: 7px;
+    padding: 5px 11px; border-radius: 8px;
+    background: var(--surf); border: 1px solid var(--line);
+    font-size: 12px; color: var(--ink2);
+  }
+  .stat-chip b { color: var(--green); font-family: var(--mono); }
+  .lang-btn {
+    height: 32px; padding: 0 10px; border-radius: 8px;
+    background: var(--surf); border: 1px solid var(--line2); color: var(--ink2);
+    font-size: 11px; font-weight: 700; cursor: pointer;
+  }
+  .lang-btn:hover { color: var(--ink); border-color: var(--sky); }
 
-  .panel { background: var(--card); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
-  .panel-hd { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .panel-hd h2 { margin: 0; font-size: 14px; color: var(--muted); font-weight: 700; }
+  /* --- PumpSwap Critical Alert Ribbon --- */
+  .fg-ribbon {
+    display: none;
+    background: linear-gradient(90deg, rgba(255,59,92,0.16), rgba(255,59,92,0.06));
+    border-bottom: 1px solid var(--red-bd);
+    padding: 9px 20px;
+    font-size: 13px; color: #ffd1d9;
+    align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .fg-ribbon .fg-left { display: flex; align-items: center; gap: 10px; }
+  .fg-badge {
+    font-size: 10px; font-weight: 800; letter-spacing: 0.05em;
+    padding: 3px 7px; border-radius: 5px; background: var(--red); color: #fff;
+  }
 
-  .list { display: flex; flex-direction: column; }
-  .item { padding: 13px 16px; border-bottom: 1px solid #1b2540; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; transition: background .12s; }
-  .item:last-child { border-bottom: none; }
-  .item:hover { background: var(--card2); }
-  .item.active { background: #1c2a4a; border-left: 3px solid var(--cyan); padding-left: 13px; }
-  .item-sym { font-size: 15px; font-weight: 800; }
-  .item-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  /* --- Main App Shell (Axiom Pulse Left Rail + GMGN/RugCheck/Bubblemaps Right Workspace) --- */
+  .shell {
+    max-width: 1440px; margin: 0 auto;
+    display: grid; grid-template-columns: 340px 1fr;
+    min-height: calc(100vh - 58px);
+  }
+  @media (max-width: 960px) {
+    .shell { grid-template-columns: 1fr; }
+    .rail { border-right: none !important; border-bottom: 1px solid var(--line); max-height: 360px; }
+  }
 
-  .tag { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
-  .tag-red { background: rgba(244,63,94,.18); color: #fb7185; border: 1px solid rgba(244,63,94,.5); }
-  .tag-amber { background: rgba(245,158,11,.18); color: #fbbf24; border: 1px solid rgba(245,158,11,.5); }
-  .tag-green { background: rgba(16,185,129,.18); color: #34d399; border: 1px solid rgba(16,185,129,.5); }
-  .tag-gray { background: rgba(148,163,184,.15); color: var(--muted); border: 1px solid var(--border); }
+  /* --- Left Pulse Feed Rail --- */
+  .rail {
+    border-right: 1px solid var(--line);
+    background: var(--surf);
+    display: flex; flex-direction: column;
+  }
+  .rail-hd {
+    padding: 12px 14px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .rail-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .rail-tabs { display: flex; gap: 4px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .rtab {
+    flex: 1; height: 28px; border-radius: 7px; border: 1px solid transparent;
+    background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 600;
+    cursor: pointer; transition: all .14s;
+  }
+  .rtab:hover { color: var(--ink); background: var(--surf2); }
+  .rtab.active { background: var(--surf3); color: var(--ink); border-color: var(--line2); }
 
-  .card-body { padding: 20px; display: flex; flex-direction: column; gap: 18px; }
+  .feed { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .tcard {
+    padding: 11px 12px; border-radius: 11px;
+    background: rgba(255,255,255,0.015); border: 1px solid var(--line);
+    cursor: pointer; transition: all .14s;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .tcard:hover { background: var(--surf2); border-color: var(--line2); }
+  .tcard.active {
+    background: var(--surf2);
+    border-color: rgba(56,189,248,0.45);
+    box-shadow: 0 0 0 1px rgba(56,189,248,0.18), 0 8px 24px rgba(0,0,0,0.35);
+  }
+  .tcard-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .tcard-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .avatar {
+    width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0;
+    display: grid; place-items: center; font-weight: 800; font-size: 13px;
+    border: 1px solid var(--line2);
+  }
+  .tcard-sym { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 5px; }
+  .tcard-mint { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  .pill-v {
+    font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 6px; white-space: nowrap;
+  }
+  .pv-red { background: var(--red-bg); color: var(--red); border: 1px solid var(--red-bd); }
+  .pv-amber { background: var(--amber-bg); color: var(--amber); border: 1px solid var(--amber-bd); }
+  .pv-green { background: var(--green-bg); color: var(--green); border: 1px solid var(--green-bd); }
+  .pv-gray { background: rgba(255,255,255,0.05); color: var(--ink2); border: 1px solid var(--line2); }
 
-  .verdict { border-radius: 14px; padding: 16px 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-  .verdict.red { background: rgba(244,63,94,.15); border: 1px solid var(--red); }
-  .verdict.amber { background: rgba(245,158,11,.14); border: 1px solid var(--amber); }
-  .verdict.green { background: rgba(16,185,129,.14); border: 1px solid var(--green); }
-  .verdict.gray { background: var(--card2); border: 1px solid var(--border); }
-  .verdict-title { font-size: 20px; font-weight: 800; }
-  .verdict-desc { font-size: 13px; color: #cbd5e1; margin-top: 3px; }
+  .tcard-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .mini-m { font-size: 11px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
+  .mini-m-top { display: flex; justify-content: space-between; }
+  .mini-track { height: 4px; border-radius: 99px; background: rgba(255,255,255,0.06); overflow: hidden; }
+  .mini-fill { height: 100%; border-radius: 99px; }
+  .tcard-hint { font-size: 11px; color: var(--ink2); display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  .bars { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  @media (max-width: 560px) { .bars { grid-template-columns: 1fr; } }
-  .bar-box { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 13px 15px; }
-  .bar-top { display: flex; justify-content: space-between; align-items: baseline; }
-  .bar-lbl { font-size: 13px; color: var(--muted); font-weight: 600; }
-  .bar-num { font-size: 22px; font-weight: 800; }
-  .track { height: 8px; background: #0c1326; border-radius: 999px; overflow: hidden; margin: 8px 0 6px; }
-  .fill { height: 100%; border-radius: 999px; }
-  .bar-hint { font-size: 12px; color: var(--muted); }
+  /* --- Right Main Audit Workspace --- */
+  .workspace { padding: 20px 24px 36px; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 
-  .sec-title { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 10px; }
-  .reasons { display: flex; flex-direction: column; gap: 8px; }
-  .reason { background: var(--card2); border-radius: 10px; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
-  .reason-delta { font-weight: 800; font-size: 14px; white-space: nowrap; }
+  /* Hero Verdict Header (RugCheck + GMGN style) */
+  .hero {
+    position: relative; overflow: hidden;
+    border-radius: 16px; border: 1px solid var(--line2);
+    background: var(--surf);
+    padding: 18px 22px;
+    display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap;
+  }
+  .hero::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.45;
+  }
+  .hero.tone-red::before { background: radial-gradient(600px circle at 92% 10%, rgba(255,59,92,0.22), transparent 65%); }
+  .hero.tone-green::before { background: radial-gradient(600px circle at 92% 10%, rgba(0,229,153,0.20), transparent 65%); }
+  .hero.tone-amber::before { background: radial-gradient(600px circle at 92% 10%, rgba(255,176,32,0.20), transparent 65%); }
 
-  .clean-note { background: rgba(16,185,129,.1); border: 1px solid rgba(16,185,129,.35); color: #6ee7b7; border-radius: 10px; padding: 12px 14px; font-size: 13px; }
-  svg.viz { width: 100%; height: 210px; background: #0c1326; border: 1px solid var(--border); border-radius: 12px; display: block; }
+  .hero-left { position: relative; display: flex; align-items: center; gap: 14px; min-width: 240px; }
+  .hero-av {
+    width: 48px; height: 48px; border-radius: 13px;
+    display: grid; place-items: center; font-weight: 800; font-size: 18px;
+  }
+  .hero-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .hero-title h2 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+  .ca-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-family: var(--mono); font-size: 11.5px; color: var(--ink2);
+    background: var(--surf2); border: 1px solid var(--line2); border-radius: 6px;
+    padding: 3px 8px; cursor: pointer;
+  }
+  .ca-btn:hover { border-color: var(--sky); color: var(--ink); }
+  .ext-links { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; }
+  .ext-links a {
+    color: var(--muted); text-decoration: none; padding: 2px 7px; border-radius: 5px;
+    background: rgba(255,255,255,0.03); border: 1px solid var(--line);
+  }
+  .ext-links a:hover { color: var(--ink); border-color: var(--line2); }
 
-  details { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 12px 15px; }
-  summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--cyan); user-select: none; }
-  .tech { margin-top: 14px; display: flex; flex-direction: column; gap: 14px; font-size: 12px; color: var(--muted); }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  button.btn { background: #0e3a4c; color: var(--text); border: 1px solid var(--cyan); border-radius: 8px; padding: 7px 12px; font-size: 12px; font-weight: 700; cursor: pointer; }
-  button.btn:hover { background: #145068; }
-  .log { background: #090e1c; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: ui-monospace, monospace; font-size: 11px; color: #cbd5e1; white-space: pre-wrap; margin-top: 8px; }
+  /* Dual Circular Score Gauges */
+  .gauges { position: relative; display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+  .gauge { display: flex; align-items: center; gap: 11px; }
+  .gauge svg { width: 58px; height: 58px; transform: rotate(-90deg); }
+  .gauge-txt .glbl { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+  .gauge-txt .gval { font-size: 20px; font-weight: 800; font-family: var(--mono); margin-top: 1px; }
+  .gauge-txt .gsub { font-size: 11px; color: var(--ink2); }
+
+  .verdict-cta {
+    position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+  }
+  .action-pill {
+    font-size: 13px; font-weight: 800; letter-spacing: 0.03em;
+    padding: 8px 16px; border-radius: 10px;
+  }
+  .cert-mini {
+    font-size: 11px; font-family: var(--mono); display: inline-flex; align-items: center; gap: 5px;
+    color: var(--ink2);
+  }
+
+  /* --- Workspace Sub-Tabs --- */
+  .ws-tabs {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    border-bottom: 1px solid var(--line); padding-bottom: 10px;
+  }
+  .wtab-group { display: flex; gap: 6px; }
+  .wtab {
+    padding: 7px 14px; border-radius: 9px; border: 1px solid transparent;
+    background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .wtab:hover { color: var(--ink); background: var(--surf); }
+  .wtab.active { background: var(--surf2); color: var(--ink); border-color: var(--line2); }
+
+  /* --- GMGN 6-Tile Security Audit Grid --- */
+  .audit-grid {
+    display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px;
+  }
+  @media (max-width: 1200px) { .audit-grid { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 600px) { .audit-grid { grid-template-columns: repeat(2, 1fr); } }
+  .atile {
+    background: var(--surf); border: 1px solid var(--line); border-radius: 12px;
+    padding: 12px 13px; display: flex; flex-direction: column; gap: 6px;
+    transition: border-color .15s;
+  }
+  .atile.bad { border-color: var(--red-bd); background: linear-gradient(180deg, rgba(255,59,92,0.08), var(--surf)); }
+  .atile.warn { border-color: var(--amber-bd); background: linear-gradient(180deg, rgba(255,176,32,0.07), var(--surf)); }
+  .atile.ok { border-color: rgba(0,229,153,0.22); }
+  .atile-hd { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--muted); font-weight: 600; }
+  .atile-dot { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 800; }
+  .atile.ok .atile-dot { background: var(--green-bg); color: var(--green); }
+  .atile.bad .atile-dot { background: var(--red-bg); color: var(--red); }
+  .atile.warn .atile-dot { background: var(--amber-bg); color: var(--amber); }
+  .atile-val { font-size: 16px; font-weight: 800; font-family: var(--mono); }
+  .atile-sub { font-size: 11px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* --- Two-Column Body: Bubblemaps V2 Interactive Graph + Diverging TreeSHAP --- */
+  .split { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
+  @media (max-width: 1120px) { .split { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--surf); border: 1px solid var(--line); border-radius: 14px;
+    overflow: hidden; display: flex; flex-direction: column;
+  }
+  .card-hd {
+    padding: 13px 16px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+  .card-hd h3 { margin: 0; font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+  /* Bubblemaps Canvas Container */
+  .bmap-wrap { position: relative; height: 340px; background: radial-gradient(circle at 50% 50%, #101423 0%, #07090f 100%); }
+  canvas#bmap { width: 100%; height: 100%; display: block; cursor: grab; }
+  canvas#bmap:active { cursor: grabbing; }
+  .bmap-tip {
+    position: absolute; pointer-events: none; display: none; z-index: 10;
+    background: rgba(12,14,20,0.95); border: 1px solid var(--line2); border-radius: 9px;
+    padding: 8px 11px; font-size: 11.5px; box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+    max-width: 240px;
+  }
+  .bmap-clean {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    text-align: center; padding: 24px;
+  }
+  .bmap-clean-ic {
+    width: 52px; height: 52px; border-radius: 50%;
+    background: var(--green-bg); border: 1px solid var(--green-bd); color: var(--green);
+    display: grid; place-items: center; font-size: 24px;
+  }
+
+  /* Diverging Center-Zero TreeSHAP Bars */
+  .shap-body { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .shap-row { display: flex; flex-direction: column; gap: 5px; }
+  .shap-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12.5px; }
+  .shap-lbl { color: var(--ink2); font-weight: 500; }
+  .shap-val { font-family: var(--mono); font-weight: 700; font-size: 12.5px; }
+  .div-track {
+    position: relative; height: 8px; border-radius: 99px; background: rgba(255,255,255,0.05); overflow: hidden;
+  }
+  .div-mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,0.2); }
+  .div-fill { position: absolute; top: 0; bottom: 0; border-radius: 99px; transition: width .35s ease; }
+
+  /* Secondary Tabs (2D Map & SAS/x402) */
+  .tab-pane { display: none; flex-direction: column; gap: 16px; }
+  .tab-pane.active { display: flex; }
+  svg#scatter { width: 100%; height: 340px; background: radial-gradient(circle at 50% 50%, #101423 0%, #07090f 100%); display: block; }
+  .proof-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .proof-grid { grid-template-columns: 1fr; } }
+  .code-box {
+    background: #07090f; border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px 14px; font-family: var(--mono); font-size: 11.5px; color: var(--ink2);
+    white-space: pre-wrap; word-break: break-all; line-height: 1.55;
+  }
+  .btn-primary {
+    height: 36px; padding: 0 15px; border-radius: 9px; border: 1px solid var(--green-bd);
+    background: var(--green-bg); color: var(--green); font-size: 12.5px; font-weight: 700;
+    cursor: pointer; transition: all .15s;
+  }
+  .btn-primary:hover { background: rgba(0,229,153,0.2); color: #fff; }
+  .toast {
+    position: fixed; bottom: 20px; right: 20px; z-index: 99;
+    background: var(--surf3); border: 1px solid var(--sky); color: var(--ink);
+    padding: 9px 14px; border-radius: 9px; font-size: 12.5px; font-weight: 600;
+    opacity: 0; transform: translateY(8px); transition: all .2s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <div class="brand">
-      <div class="dot"></div>
-      <div>
-        <h1>ClusterPulse v2</h1>
-        <div class="sub">Проверка новых токенов Solana за 10 секунд — где живые люди, а где бандл и ловушка</div>
-      </div>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo-box">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#00e599" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+      </svg>
     </div>
-    <div class="kpis">
-      <div class="kpi"><div class="lbl">Проверено</div><div class="val" id="k-total">—</div></div>
-      <div class="kpi"><div class="lbl">Поймано ловушек</div><div class="val" style="color:var(--red);" id="k-traps">—</div></div>
-      <div class="kpi"><div class="lbl">Спасено SOL</div><div class="val" style="color:var(--green);" id="k-saved">—</div></div>
-    </div>
-  </header>
-
-  <div class="alert-banner" id="fg-banner"></div>
-
-  <div class="grid">
-    <section class="panel">
-      <div class="panel-hd">
-        <h2>Свежие запуски</h2>
-        <span style="font-size:12px;color:var(--dim);">кликни для разбора</span>
-      </div>
-      <div class="list" id="launch-list">
-        <div style="padding:24px;text-align:center;color:var(--dim);">Загрузка...</div>
-      </div>
-    </section>
-
-    <section class="panel">
-      <div class="card-body" id="detail-card">
-        <div style="padding:36px;text-align:center;color:var(--dim);">Выбери токен слева</div>
-      </div>
-    </section>
+    <span class="brand-name">ClusterPulse</span>
+    <span class="brand-ver">v2</span>
+    <span class="live-dot"><i></i>MIRAGE LIVE</span>
   </div>
+
+  <div class="search-wrap">
+    <svg class="search-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+      <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+    </svg>
+    <input id="search-input" type="text" placeholder="Поиск по тикеру или адресу токена (CA)..." />
+  </div>
+
+  <div class="top-right">
+    <div class="stat-chip"><span data-i18n="savedLbl">Спасено:</span> <b id="st-saved">+0 SOL</b></div>
+    <div class="stat-chip"><span data-i18n="trapsLbl">Ловушек:</span> <b style="color:var(--red);" id="st-traps">0</b></div>
+    <button class="lang-btn" id="lang-toggle" onclick="toggleLang()">EN</button>
+  </div>
+</header>
+
+<div class="fg-ribbon" id="fg-ribbon">
+  <div class="fg-left">
+    <span class="fg-badge">PUMPSWAP FAKE GRAD</span>
+    <span id="fg-text"></span>
+  </div>
+  <button class="lang-btn" style="border-color:var(--red-bd);color:#ffd1d9;" onclick="openFakeGrad()">Посмотреть →</button>
 </div>
 
+<div class="shell">
+  <!-- LEFT AXIOM PULSE RAIL -->
+  <aside class="rail">
+    <div class="rail-hd">
+      <span class="rail-title" data-i18n="feedTitle">Поток запусков (T+10с)</span>
+      <span class="num" style="font-size:11px;color:var(--muted);" id="feed-count">0</span>
+    </div>
+    <div class="rail-tabs">
+      <button class="rtab active" data-flt="" onclick="setFilter('', this)" data-i18n="fAll">Все</button>
+      <button class="rtab" data-flt="LETHAL_TRAP" onclick="setFilter('LETHAL_TRAP', this)" data-i18n="fTrap">Ловушки</button>
+      <button class="rtab" data-flt="HOT_RISK" onclick="setFilter('HOT_RISK', this)" data-i18n="fHot">Риск</button>
+      <button class="rtab" data-flt="ORGANIC" onclick="setFilter('ORGANIC', this)" data-i18n="fClean">Чистые</button>
+    </div>
+    <div class="feed" id="feed-list"></div>
+  </aside>
+
+  <!-- RIGHT GMGN + RUGCHECK + BUBBLEMAPS WORKSPACE -->
+  <main class="workspace">
+    <section class="hero" id="hero-card">
+      <div style="color:var(--muted);font-size:13px;">Загрузка данных...</div>
+    </section>
+
+    <div class="ws-tabs">
+      <div class="wtab-group">
+        <button class="wtab active" data-tab="audit" onclick="setTab('audit', this)" data-i18n="tabAudit">Аудит и граф связей</button>
+        <button class="wtab" data-tab="map" onclick="setTab('map', this)" data-i18n="tabMap">2D-карта рынка</button>
+        <button class="wtab" data-tab="proof" onclick="setTab('proof', this)" data-i18n="tabProof">Аттестация SAS &amp; x402 API</button>
+      </div>
+      <span class="num" style="font-size:11px;color:var(--muted);" id="scored-meta">0-RPC Mirage · TreeSHAP</span>
+    </div>
+
+    <!-- TAB 1: AUDIT + BUBBLEMAP + TREESHAP -->
+    <div class="tab-pane active" id="pane-audit">
+      <div class="audit-grid" id="audit-grid"></div>
+      <div class="split">
+        <div class="card">
+          <div class="card-hd">
+            <h3>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2.2"><circle cx="12" cy="12" r="3"/><circle cx="19" cy="6" r="2.5"/><circle cx="5" cy="18" r="2.5"/><line x1="14.2" y1="9.8" x2="17" y2="7.5"/><line x1="9.8" y1="14.2" x2="7" y2="16.5"/></svg>
+              <span data-i18n="graphTitle">Карта связей кошельков</span>
+            </h3>
+            <div class="legend">
+              <span><i style="background:#ff3b5c;"></i>Dev / Бандл</span>
+              <span><i style="background:#ffb020;"></i>CEX Time Node</span>
+              <span><i style="background:#a78bfa;"></i>Cabal (7д)</span>
+            </div>
+          </div>
+          <div class="bmap-wrap" id="bmap-wrap">
+            <canvas id="bmap"></canvas>
+            <div class="bmap-tip" id="bmap-tip"></div>
+            <div class="bmap-clean" id="bmap-clean" style="display:none;">
+              <div class="bmap-clean-ic">✓</div>
+              <div style="font-weight:700;font-size:15px;" data-i18n="noClustersTitle">Связанных кластеров не найдено</div>
+              <div style="font-size:12.5px;color:var(--muted);max-width:300px;" data-i18n="noClustersDesc">Ранние покупатели независимы: нет общих пополнителей, пачек вывода с бирж и повторов кабала.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <h3>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+              <span data-i18n="whyTitle">Почему такой риск (TreeSHAP)</span>
+            </h3>
+            <span class="num" style="font-size:11px;color:var(--muted);" id="shap-summary"></span>
+          </div>
+          <div class="shap-body" id="shap-body"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: 2D RISK x ORGANICITY MAP -->
+    <div class="tab-pane" id="pane-map">
+      <div class="card">
+        <div class="card-hd">
+          <h3 data-i18n="mapTitle">2D-карта: Риск ловушки × Живая органика</h3>
+          <span style="font-size:12px;color:var(--muted);" data-i18n="mapSub">Кликни по любой точке, чтобы открыть разбор токена</span>
+        </div>
+        <svg id="scatter" viewBox="0 0 820 340"></svg>
+      </div>
+    </div>
+
+    <!-- TAB 3: SAS ATTESTATION + LIVE x402 TESTER -->
+    <div class="tab-pane" id="pane-proof">
+      <div class="proof-grid">
+        <div class="card">
+          <div class="card-hd">
+            <h3>Solana Ed25519 / SAS Attestation (94B Borsh)</h3>
+            <span class="pill-v pv-green" id="att-badge">VERIFIED</span>
+          </div>
+          <div class="shap-body">
+            <div style="font-size:12.5px;color:var(--ink2);" id="att-desc">
+              Детерминированная 94-байтная подпись на T+10s, совместимая с Solana Attestation Service и контрактом <code>clusterpulse_guard</code>.
+            </div>
+            <div class="code-box" id="att-code">—</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-hd">
+            <h3>x402 Pay-Per-Query ($0.001 USDC) + MCP</h3>
+            <span class="num" style="font-size:11px;color:var(--green);" id="x402-counter">paid: 0</span>
+          </div>
+          <div class="shap-body">
+            <div style="font-size:12.5px;color:var(--ink2);">
+              Автономный AI-агент платит микроплатёж <b>$0.001 USDC</b> за полный форензик-запрос без API-ключей. Нажми кнопку, чтобы прогнать живой сценарий <code>402 → X-PAYMENT → 200</code>:
+            </div>
+            <div><button class="btn-primary" onclick="runX402()">Запустить тест x402 ($0.001 USDC)</button></div>
+            <div class="code-box" id="x402-log">Нажми кнопку выше для живого теста протокола x402...</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast">Скопировано</div>
+
 <script>
+let lang = "ru";
 let launches = [];
+let fakeGrads = [];
+let filterQuad = "";
+let searchQuery = "";
 let selectedMint = null;
+let selectedDetail = null;
 
-function esc(s) {
-  return String(s ?? "").replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-}
-
-const QUAD = {
-  ORGANIC:     { cls: "green", tag: "Чистый",       title: "Похоже на чистый запуск",       desc: "Зашли живые кошельки с разных терминалов, бандлов и связок не нашли." },
-  HOT_RISK:    { cls: "amber", tag: "Осторожно",    title: "Риск есть, но спрос живой",     desc: "Есть ранний выкуп, но и много живых покупателей. Заходить только малым сайзом." },
-  BOT_CHURN:   { cls: "gray",  tag: "Боты",         title: "Боты гоняют воздух",            desc: "Живых трейдеров почти нет — объём искусственный." },
-  LETHAL_TRAP: { cls: "red",   tag: "Ловушка",      title: "НЕ ЛЕЗЬ — Высокий риск слива",  desc: "Запуск выглядит как скоординированная схема: боты, бандл или старая банда." },
-};
-
-const REASON_RU = {
-  all_in_burners:   "Боты зашли почти на весь свой баланс (одноразовые кошельки)",
-  uniform_pre_bal:  "У ранних покупателей подозрительно одинаковые балансы SOL",
-  jito_bundle:      "Jito-бандл: покупки легли подряд сразу за созданием токена",
-  copaid_feepayer:  "Один общий кошелёк оплатил газ за разных покупателей",
-  shared_alt:       "Боты использовали общую таблицу адресов (ALT)",
-  repeat_cabal:     "Банда-повтор: эти кошельки уже вместе заходили на прошлых запусках",
-  uri_reused:       "Повтор шаблона: та же картинка/метадата уже была за последние 24ч",
-  router_diversity: "Заходили живые люди с разных терминалов (Photon, Axiom, GMGN…)",
-  cashback_coin:    "Включён кэшбэк трейдерам (дев не фармит комиссию)",
-  dev_supply:       "Сколько сапплая выкупил сам дев в первом блоке",
-  nondev_s0:        "Выкуп другими кошельками в первом блоке",
-  s2_supply:        "Выкуп за первые 3 слота на старте",
-  n_wal_10s:        "Активность кошельков в первые 10 секунд",
-  net_supply_10s:   "Чистый выкуп сапплая за 10 секунд",
-  dev_prev_30d:     "История запусков этого дева за 30 дней",
-};
-
-function humanReason(wf) {
-  return REASON_RU[wf.key] || wf.label;
-}
-
-async function loadAll() {
-  try {
-    const [st, ls, fg] = await Promise.all([
-      fetch("/api/stats").then(r => r.json()),
-      fetch("/api/launches?limit=40").then(r => r.json()),
-      fetch("/api/fake-grads").then(r => r.json()),
-    ]);
-    document.getElementById("k-total").textContent = st.total_scored ?? 0;
-    document.getElementById("k-traps").textContent = (st.quadrants && st.quadrants.LETHAL_TRAP) || 0;
-    document.getElementById("k-saved").textContent = "+" + (st.saved_sol_est ?? 0) + " SOL";
-
-    const banner = document.getElementById("fg-banner");
-    if (fg.alerts && fg.alerts.length) {
-      const a = fg.alerts[0];
-      banner.style.display = "block";
-      banner.innerHTML = `<strong>Фейк-миграция на PumpSwap!</strong> Токен <span class="mono">${esc((a.mint||"").slice(0,8))}…</span>: залили <strong>${Number(a.quote_sol||0).toFixed(0)} SOL</strong> вручную в обход кривой Pump.fun (LP у скамера — может выдернуть в любой момент).`;
-    } else {
-      banner.style.display = "none";
+const I18N = {
+  ru: {
+    savedLbl: "Спасено:", trapsLbl: "Ловушек:", feedTitle: "Поток запусков (T+10с)",
+    fAll: "Все", fTrap: "Ловушки", fHot: "Риск", fClean: "Чистые",
+    tabAudit: "Аудит и граф связей", tabMap: "2D-карта рынка", tabProof: "Аттестация SAS & x402 API",
+    graphTitle: "Карта связей кошельков (перетаскивай узлы)", whyTitle: "Почему такой риск (TreeSHAP)",
+    noClustersTitle: "Связанных кластеров не найдено",
+    noClustersDesc: "Ранние покупатели независимы: нет общих пополнителей, пачек вывода с бирж и повторов кабала.",
+    mapTitle: "2D-карта: Риск ловушки × Живая органика", mapSub: "Кликни по любой точке, чтобы открыть разбор токена",
+    trapRisk: "Риск слива", organicity: "Органика",
+    q: {
+      ORGANIC:     { pill: "Чистый",    cls: "pv-green", tone: "tone-green", act: "МОЖНО СМОТРЕТЬ", actCls: "pv-green" },
+      HOT_RISK:    { pill: "Горячий",   cls: "pv-amber", tone: "tone-amber", act: "ОСТОРОЖНО",      actCls: "pv-amber" },
+      BOT_CHURN:   { pill: "Боты",      cls: "pv-gray",  tone: "",           act: "БОТЫ / ШУМ",     actCls: "pv-gray"  },
+      LETHAL_TRAP: { pill: "Ловушка",   cls: "pv-red",   tone: "tone-red",   act: "БЛОК · ЛОВУШКА", actCls: "pv-red"   },
+    },
+    reasons: {
+      all_in_burners:   "Одноразовые боты зашли на весь баланс (all-in)",
+      uniform_pre_bal:  "У ранних покупателей идентичные балансы SOL",
+      jito_bundle:      "Jito-бандл: покупки легли подряд сразу за Create",
+      copaid_feepayer:  "Один кошелёк оплатил газ за всех покупателей",
+      shared_alt:       "Общая таблица адресов ALT (скрипт-ферма)",
+      repeat_cabal:     "Банда-повтор: эти кошельки уже вместе заходили раньше",
+      uri_reused:       "Повтор шаблона: та же метадата за последние 24ч",
+      router_diversity: "Живые трейдеры с разных терминалов (Photon/Axiom/GMGN)",
+      cashback_coin:    "Включён кэшбэк трейдерам (меньше риск fee-фарма)",
+      dev_supply:       "Выкуп дева в первом блоке",
+      nondev_s0:        "Выкуп чужих кошельков в слоте 0",
+      s2_supply:        "Выкуп сапплая за первые 3 слота",
+      n_wal_10s:        "Активность кошельков за первые 10 секунд",
+      net_supply_10s:   "Чистый выкуп сапплая за 10 секунд",
+      dev_prev_30d:     "История запусков дева за 30 дней",
     }
+  },
+  en: {
+    savedLbl: "Saved:", trapsLbl: "Traps:", feedTitle: "Live Launch Feed (T+10s)",
+    fAll: "All", fTrap: "Traps", fHot: "Hot Risk", fClean: "Clean",
+    tabAudit: "Audit & Cluster Graph", tabMap: "2D Market Map", tabProof: "SAS Attestation & x402",
+    graphTitle: "Interactive Cluster Graph (drag bubbles)", whyTitle: "Risk Drivers (TreeSHAP)",
+    noClustersTitle: "No insider clusters detected",
+    noClustersDesc: "Early buyers look independent: no shared funders, CEX withdrawal batches, or repeat cabal links.",
+    mapTitle: "2D Map: Trap Risk × Organicity", mapSub: "Click any dot to inspect the token",
+    trapRisk: "Trap Risk", organicity: "Organicity",
+    q: {
+      ORGANIC:     { pill: "Clean",     cls: "pv-green", tone: "tone-green", act: "ALLOW · CLEAN",   actCls: "pv-green" },
+      HOT_RISK:    { pill: "Hot Risk",  cls: "pv-amber", tone: "tone-amber", act: "CAUTION · HOT",   actCls: "pv-amber" },
+      BOT_CHURN:   { pill: "Bot Churn", cls: "pv-gray",  tone: "",           act: "BOT CHURN",       actCls: "pv-gray"  },
+      LETHAL_TRAP: { pill: "Trap",      cls: "pv-red",   tone: "tone-red",   act: "BLOCK · TRAP",    actCls: "pv-red"   },
+    },
+    reasons: {}
+  }
+};
 
-    launches = ls.launches || [];
-    renderList();
-    if (!selectedMint && launches.length) selectToken(launches[0].mint);
-  } catch (e) {}
+function T(k) { return I18N[lang][k] || k; }
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function shortAddr(a) { return a && a.length > 10 ? a.slice(0,4) + "…" + a.slice(-4) : (a || "—"); }
+
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  setTimeout(() => el.classList.remove("show"), 1600);
+}
+function copyText(txt) {
+  navigator.clipboard?.writeText(txt).catch(() => {});
+  showToast(lang === "ru" ? "Адрес скопирован!" : "Address copied!");
 }
 
-function renderList() {
-  const box = document.getElementById("launch-list");
-  if (!launches.length) {
-    box.innerHTML = '<div style="padding:24px;text-align:center;color:var(--dim);">Пока нет запусков</div>';
+function toggleLang() {
+  lang = lang === "ru" ? "en" : "ru";
+  document.getElementById("lang-toggle").textContent = lang === "ru" ? "EN" : "RU";
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    const k = el.getAttribute("data-i18n");
+    if (I18N[lang][k]) el.textContent = I18N[lang][k];
+  });
+  renderFeed();
+  if (selectedDetail) renderDetail(selectedDetail);
+  renderScatter();
+}
+
+function setFilter(q, btn) {
+  filterQuad = q;
+  document.querySelectorAll(".rtab").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  renderFeed();
+}
+
+function setTab(name, btn) {
+  document.querySelectorAll(".wtab").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+  document.getElementById("pane-" + name).classList.add("active");
+  if (name === "map") renderScatter();
+  if (name === "audit" && selectedDetail) initBubbleCanvas(selectedDetail.cluster_graph);
+}
+
+function avColors(quad) {
+  if (quad === "ORGANIC") return { bg: "rgba(0,229,153,0.14)", fg: "#00e599", bd: "rgba(0,229,153,0.35)" };
+  if (quad === "HOT_RISK") return { bg: "rgba(255,176,32,0.14)", fg: "#ffb020", bd: "rgba(255,176,32,0.35)" };
+  if (quad === "LETHAL_TRAP") return { bg: "rgba(255,59,92,0.14)", fg: "#ff3b5c", bd: "rgba(255,59,92,0.35)" };
+  return { bg: "rgba(255,255,255,0.06)", fg: "#b4bcd0", bd: "rgba(255,255,255,0.12)" };
+}
+
+function topHint(it) {
+  const fl = it.flags || [];
+  if (fl.includes("fake_graduation_trap")) return lang === "ru" ? "Фейк-миграция на PumpSwap (LP у скамера)" : "Fake PumpSwap graduation";
+  if (fl.includes("repeat_cabal")) return lang === "ru" ? "Банда-повтор из прошлых запусков" : "Repeat cabal co-trading";
+  if (fl.includes("jito_bundle")) return lang === "ru" ? "Jito-бандл + all-in боты + общий газ" : "Jito slot-0 bundle + all-in burners";
+  if (fl.includes("all_in_burners")) return lang === "ru" ? "Одноразовые кошельки зашли all-in" : "Funded all-in burners";
+  if (it.cex_time_nodes_n) return lang === "ru" ? "Пачка выводов с биржи (CEX Time Node)" : "CEX withdrawal Time Node";
+  return lang === "ru" ? "Живые терминалы · Чистый сертификат ✓" : "Organic routers · Clean Cert ✓";
+}
+
+function renderFeed() {
+  const q = searchQuery.trim().toLowerCase();
+  const list = launches.filter(it => {
+    if (filterQuad && it.quadrant !== filterQuad) return false;
+    if (q && !(it.symbol || "").toLowerCase().includes(q) && !(it.mint || "").toLowerCase().includes(q)) return false;
+    return true;
+  });
+  document.getElementById("feed-count").textContent = list.length;
+  const box = document.getElementById("feed-list");
+  if (!list.length) {
+    box.innerHTML = `<div style="padding:28px 12px;text-align:center;color:var(--muted);font-size:12.5px;">${lang==="ru"?"Ничего не найдено":"No launches match"}</div>`;
     return;
   }
-  box.innerHTML = launches.map(it => {
-    const q = QUAD[it.quadrant] || QUAD.BOT_CHURN;
+  box.innerHTML = list.map(it => {
+    const qm = I18N[lang].q[it.quadrant] || I18N[lang].q.BOT_CHURN;
+    const av = avColors(it.quadrant);
     const act = it.mint === selectedMint ? " active" : "";
+    const risk = Number(it.trap_risk_pct || 0);
+    const org = Number(it.organicity || 0);
+    const rCol = risk >= 35 ? "var(--red)" : (risk >= 12 ? "var(--amber)" : "var(--green)");
+    const oCol = org >= 55 ? "var(--green)" : (org >= 35 ? "var(--amber)" : "var(--red)");
     return `
-      <div class="item${act}" onclick="selectToken('${esc(it.mint)}')">
-        <div>
-          <div class="item-sym">$${esc(it.symbol || "?")}</div>
-          <div class="item-sub">Риск ${Number(it.trap_risk_pct).toFixed(0)}% · Органика ${Number(it.organicity).toFixed(0)}/100</div>
+      <div class="tcard${act}" onclick="selectToken('${esc(it.mint)}')">
+        <div class="tcard-top">
+          <div class="tcard-id">
+            <div class="avatar" style="background:${av.bg};color:${av.fg};border-color:${av.bd};">${esc((it.symbol||"?").slice(0,2))}</div>
+            <div style="min-width:0;">
+              <div class="tcard-sym">$${esc(it.symbol || "?")}</div>
+              <div class="tcard-mint">${esc(shortAddr(it.mint))}</div>
+            </div>
+          </div>
+          <span class="pill-v ${qm.cls}">${qm.pill}</span>
         </div>
-        <span class="tag tag-${q.cls}">${q.tag}</span>
+        <div class="tcard-metrics">
+          <div class="mini-m">
+            <div class="mini-m-top"><span>${T("trapRisk")}</span><b class="num" style="color:${rCol};">${risk.toFixed(0)}%</b></div>
+            <div class="mini-track"><div class="mini-fill" style="width:${Math.min(100,risk)}%;background:${rCol};"></div></div>
+          </div>
+          <div class="mini-m">
+            <div class="mini-m-top"><span>${T("organicity")}</span><b class="num" style="color:${oCol};">${org.toFixed(0)}</b></div>
+            <div class="mini-track"><div class="mini-fill" style="width:${Math.min(100,org)}%;background:${oCol};"></div></div>
+          </div>
+        </div>
+        <div class="tcard-hint">${esc(topHint(it))}</div>
       </div>`;
   }).join("");
 }
 
-function renderGraph(g) {
-  const nodes = (g && g.nodes) || [];
-  const edges = (g && g.edges) || [];
-  if (!edges.length) {
-    return '<div class="clean-note">Связей с девом, пачек вывода с биржи и повторов банд не обнаружено.</div>';
-  }
-  const W = 560, H = 210, cx = W / 2, cy = H / 2, rad = 72;
-  const pos = {};
-  nodes.forEach((n, i) => {
-    if (i === 0) pos[n.id] = [cx, cy];
-    else {
-      const a = (2 * Math.PI * (i - 1)) / Math.max(1, nodes.length - 1);
-      pos[n.id] = [cx + rad * Math.cos(a), cy + rad * Math.sin(a)];
-    }
-  });
-  const colMap = { dev: "#f43f5e", dev_funder: "#f59e0b", dev_cluster: "#fb7185", cex_time_node: "#f59e0b", cex_buyer: "#fbbf24", cabal: "#a855f7" };
-  const eSvg = edges.map(e => {
-    const p1 = pos[e.source], p2 = pos[e.target];
-    if (!p1 || !p2) return "";
-    const col = e.kind === "cabal_cotrade" ? "#a855f7" : (e.kind === "cex_time_node" ? "#f59e0b" : "#f43f5e");
-    return `<line x1="${p1[0]}" y1="${p1[1]}" x2="${p2[0]}" y2="${p2[1]}" stroke="${col}" stroke-width="2.2" stroke-opacity=".85"/>`;
-  }).join("");
-  const nSvg = nodes.map(n => {
-    const p = pos[n.id];
-    const col = colMap[n.role] || "#22d3ee";
-    const r = (n.role === "dev" || n.role === "cex_time_node") ? 15 : 10;
-    return `<g>
-      <circle cx="${p[0]}" cy="${p[1]}" r="${r}" fill="#121a2f" stroke="${col}" stroke-width="2.5"/>
-      <text x="${p[0]}" y="${p[1] + r + 13}" text-anchor="middle" fill="#cbd5e1" font-size="10">${esc(n.label.slice(0, 20))}</text>
-    </g>`;
-  }).join("");
-  const notes = [];
-  if (g.dev_cluster_size) notes.push(`кластер дева: ${g.dev_cluster_size} кош.`);
-  if (g.cex_time_nodes && g.cex_time_nodes.length) notes.push(`пачка с биржи: ${g.cex_time_nodes[0].cex} (${g.cex_time_nodes[0].wallets.length} кош.)`);
-  if (g.cabal_wallets && g.cabal_wallets.length) notes.push(`банда-повтор: ${g.cabal_wallets.length} кош.`);
-  return `
-    <svg class="viz" viewBox="0 0 ${W} ${H}">${eSvg}${nSvg}</svg>
-    <div style="font-size:12px;color:var(--muted);margin-top:6px;">Найдено: ${esc(notes.join(" · "))}</div>`;
+function gaugeSvg(pct, color) {
+  const r = 23, c = 2 * Math.PI * r;
+  const off = c * (1 - Math.max(0, Math.min(100, pct)) / 100);
+  return `<svg viewBox="0 0 58 58">
+    <circle cx="29" cy="29" r="${r}" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="5"/>
+    <circle cx="29" cy="29" r="${r}" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round"
+            stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"/>
+  </svg>`;
 }
 
-function renderScatterSVG() {
-  const W = 560, H = 180, pL = 38, pR = 14, pT = 14, pB = 22;
+function renderDetail(d) {
+  selectedDetail = d;
+  const qm = I18N[lang].q[d.quadrant] || I18N[lang].q.BOT_CHURN;
+  const av = avColors(d.quadrant);
+  const risk = Number(d.trap_risk_pct ?? 0);
+  const org = Number(d.organicity ?? 0);
+  const rCol = risk >= 35 ? "#ff3b5c" : (risk >= 12 ? "#ffb020" : "#00e599");
+  const oCol = org >= 55 ? "#00e599" : (org >= 35 ? "#ffb020" : "#ff3b5c");
+  const att = d.attestation;
+
+  const titleTxt = d.symbol ? ("$" + d.symbol) : ("FAKE POOL " + shortAddr(d.mint));
+  // Hero card
+  const hero = document.getElementById("hero-card");
+  hero.className = "hero " + qm.tone;
+  hero.innerHTML = `
+    <div class="hero-left">
+      <div class="hero-av" style="background:${av.bg};color:${av.fg};border:1px solid ${av.bd};">${esc((d.symbol||"FG").slice(0,2))}</div>
+      <div>
+        <div class="hero-title">
+          <h2>${esc(titleTxt)}</h2>
+          <button class="ca-btn" onclick="copyText('${esc(d.mint)}')">${esc(shortAddr(d.mint))} ⧉</button>
+        </div>
+        <div class="ext-links">
+          <a href="https://pump.fun/coin/${esc(d.mint)}" target="_blank" rel="noopener">Pump.fun ↗</a>
+          <a href="https://gmgn.ai/sol/token/${esc(d.mint)}" target="_blank" rel="noopener">GMGN ↗</a>
+          <a href="https://solscan.io/token/${esc(d.mint)}" target="_blank" rel="noopener">Solscan ↗</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="gauges">
+      <div class="gauge">
+        ${gaugeSvg(risk, rCol)}
+        <div class="gauge-txt">
+          <div class="glbl">${T("trapRisk")}</div>
+          <div class="gval" style="color:${rCol};">${risk.toFixed(1)}%</div>
+          <div class="gsub">v1 GBDT: ${(Number(d.score_v1||0)*100).toFixed(1)}%</div>
+        </div>
+      </div>
+      <div class="gauge">
+        ${gaugeSvg(org, oCol)}
+        <div class="gauge-txt">
+          <div class="glbl">${T("organicity")}</div>
+          <div class="gval" style="color:${oCol};">${org.toFixed(0)}<span style="font-size:12px;color:var(--muted);">/100</span></div>
+          <div class="gsub">${org >= 55 ? (lang==="ru"?"Живые люди":"Organic flow") : (lang==="ru"?"Боты / бандл":"Bot-heavy")}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="verdict-cta">
+      <span class="action-pill ${qm.actCls}">${qm.act}</span>
+      ${att ? `<span class="cert-mini" style="color:${att.cert_kind==='CLEAN_LAUNCH_CERT'?'var(--green)':'var(--ink2)'};">${att.verified ? '✓' : '✗'} ${esc(att.cert_kind)}</span>` : ''}
+    </div>`;
+
+  // GMGN 6-Tile Security Audit Grid
+  const fv2 = d.features_v2 || {};
+  const gr = d.cluster_graph || {};
+  const allIn = fv2.all_in_gt85_share != null ? Math.round(fv2.all_in_gt85_share * 100) : null;
+  const jitoN = Math.max(fv2.contiguous_s0_run || 0, fv2.jito_bundled_s0_buyers || 0);
+  const copaid = fv2.copaid_ratio != null ? Math.round(fv2.copaid_ratio * 100) : null;
+  const progs = fv2.n_progs_10s || 0;
+  const cabCo = fv2.cabal_max_co || 0;
+  const cexN = (gr.cex_time_nodes || []).length;
+  const hasFG = !!(d.pumpswap_alert && d.pumpswap_alert.kind === "FAKE_GRADUATION_TRAP");
+
+  const tiles = [
+    {
+      lbl: lang==="ru"?"All-In Боты":"All-In Burners",
+      val: allIn != null ? allIn + "%" : "0%",
+      sub: allIn >= 50 ? (lang==="ru"?"Одноразовые кошельки":"Funded burners") : (lang==="ru"?"Живые балансы":"Normal balances"),
+      st: allIn >= 50 ? "bad" : (allIn >= 25 ? "warn" : "ok"),
+    },
+    {
+      lbl: lang==="ru"?"Jito-бандл (слот 0)":"Slot-0 Jito Bundle",
+      val: jitoN >= 2 ? (jitoN + (lang==="ru"?" подряд":" in row")) : (lang==="ru"?"Нет":"None"),
+      sub: jitoN >= 2 ? (lang==="ru"?"Атомарный выкуп":"Atomic block-0 snipe") : (lang==="ru"?"Обычный вход":"Staggered entry"),
+      st: jitoN >= 3 ? "bad" : (jitoN >= 2 ? "warn" : "ok"),
+    },
+    {
+      lbl: lang==="ru"?"Общий газ (Fee Payer)":"Shared Fee Payer",
+      val: copaid != null ? copaid + "%" : "0%",
+      sub: copaid >= 30 ? (lang==="ru"?"1 адрес платит за всех":"Single gas sponsor") : (lang==="ru"?"Платят сами":"Self-funded gas"),
+      st: copaid >= 30 ? "bad" : (copaid > 0 ? "warn" : "ok"),
+    },
+    {
+      lbl: lang==="ru"?"Терминалы (10с)":"Routers (10s)",
+      val: progs + (lang==="ru"?" шт":" apps"),
+      sub: progs >= 4 ? (lang==="ru"?"Разные живые клиенты":"Diverse human clients") : (lang==="ru"?"1 скрипт / прямой вызов":"Direct script / bot"),
+      st: progs >= 4 ? "ok" : (progs >= 2 ? "warn" : "bad"),
+    },
+    {
+      lbl: lang==="ru"?"Банда (7д память)":"Repeat Cabal (7d)",
+      val: cabCo >= 3 ? ("×" + cabCo) : (lang==="ru"?"Чисто":"Clean"),
+      sub: cabCo >= 3 ? ((fv2.cabal_wallets||[]).length + (lang==="ru"?" кош. в связке":" linked wallets")) : (lang==="ru"?"Повторов нет":"No repeat group"),
+      st: cabCo >= 3 ? "bad" : "ok",
+    },
+    {
+      lbl: hasFG ? "PumpSwap" : "CEX Time Nodes",
+      val: hasFG ? "FAKE GRAD" : (cexN ? (gr.cex_time_nodes[0].cex + " ×" + gr.cex_time_nodes[0].wallets.length) : (lang==="ru"?"Чисто":"Clean")),
+      sub: hasFG ? (lang==="ru"?"LP у скамера!":"Creator holds LP!") : (cexN ? (lang==="ru"?"Вывод пачкой за 1 окно":"Synced CEX withdrawals") : (lang==="ru"?"Отмыва не видно":"No synced CEX batch")),
+      st: (hasFG || cexN) ? "bad" : "ok",
+    },
+  ];
+
+  document.getElementById("audit-grid").innerHTML = tiles.map(t => `
+    <div class="atile ${t.st}">
+      <div class="atile-hd"><span>${esc(t.lbl)}</span><span class="atile-dot">${t.st==="ok"?"✓":(t.st==="warn"?"!":"✕")}</span></div>
+      <div class="atile-val" style="color:${t.st==="ok"?"var(--green)":(t.st==="warn"?"var(--amber)":"var(--red)")};">${esc(t.val)}</div>
+      <div class="atile-sub">${esc(t.sub)}</div>
+    </div>`).join("");
+
+  // Diverging TreeSHAP bars
+  const wf = d.shap_waterfall || [];
+  document.getElementById("shap-summary").textContent = (lang==="ru"?"База ~3% → Итог ":"Base ~3% → Final ") + risk.toFixed(1) + "%";
+  const maxAbs = Math.max(20, ...wf.map(w => Math.abs(w.delta_pct || 0)));
+  document.getElementById("shap-body").innerHTML = wf.length ? wf.map(w => {
+    const pos = w.delta_pct >= 0;
+    const wPct = Math.min(48, (Math.abs(w.delta_pct) / maxAbs) * 48);
+    const left = pos ? 50 : (50 - wPct);
+    const col = pos ? "var(--red)" : "var(--green)";
+    const lbl = I18N[lang].reasons[w.key] || w.label;
+    return `
+      <div class="shap-row">
+        <div class="shap-top">
+          <span class="shap-lbl">${esc(lbl)}</span>
+          <span class="shap-val" style="color:${col};">${pos ? "+" : ""}${w.delta_pct}%</span>
+        </div>
+        <div class="div-track">
+          <div class="div-mid"></div>
+          <div class="div-fill" style="left:${left}%;width:${wPct}%;background:${col};"></div>
+        </div>
+      </div>`;
+  }).join("") : `<div style="color:var(--muted);font-size:13px;padding:12px 0;">${lang==="ru"?"Сильных драйверов риска не выявлено — запуск выглядит органично.":"No strong risk drivers — launch looks clean."}</div>`;
+
+  // Proof / SAS tab
+  if (att) {
+    document.getElementById("att-badge").textContent = att.cert_kind + (att.verified ? " ✓" : " ✗");
+    document.getElementById("att-badge").className = "pill-v " + (att.cert_kind === "CLEAN_LAUNCH_CERT" ? "pv-green" : "pv-red");
+    document.getElementById("att-code").textContent =
+      `cert_kind:       ${att.cert_kind}\n` +
+      `verified:        ${att.verified} (Solana Ed25519)\n` +
+      `borsh_payload:   ${att.borsh_len} bytes (CPV2)\n` +
+      `flags_mask:      0x${Number(att.flags_mask||0).toString(16).padStart(4,'0')}\n` +
+      `sas_program:     ${att.sas_program}\n` +
+      `authority:       ${att.authority}\n` +
+      `sha256_hash:     ${att.attestation_hash}\n` +
+      `signature:       ${att.signature}`;
+  } else {
+    document.getElementById("att-code").textContent = "No attestation recorded for this mint.";
+  }
+
+  // Interactive Bubblemaps V2 Canvas
+  initBubbleCanvas(d.cluster_graph);
+}
+
+/* ============================================================================
+   INTERACTIVE BUBBLEMAPS V2-STYLE PHYSICS CANVAS (Drag + Hover + Glow + Time Nodes)
+============================================================================ */
+let bAnim = null, bNodes = [], bEdges = [], dragNode = null, hoverNode = null;
+
+function initBubbleCanvas(graph) {
+  if (bAnim) cancelAnimationFrame(bAnim);
+  const canvas = document.getElementById("bmap");
+  const cleanBox = document.getElementById("bmap-clean");
+  const tip = document.getElementById("bmap-tip");
+  tip.style.display = "none";
+
+  const nodes = (graph && graph.nodes) || [];
+  const edges = (graph && graph.edges) || [];
+  if (!edges.length) {
+    canvas.style.display = "none";
+    cleanBox.style.display = "flex";
+    return;
+  }
+  canvas.style.display = "block";
+  cleanBox.style.display = "none";
+
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.parentElement.getBoundingClientRect();
+  const W = Math.max(320, rect.width), H = Math.max(260, rect.height);
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const roleStyle = {
+    dev:            { r: 24, col: "#ff3b5c", ring: "#ff8fa3", tag: "DEV" },
+    dev_funder:     { r: 20, col: "#ff6b4a", ring: "#ffb09c", tag: "FUNDER" },
+    dev_cluster:    { r: 16, col: "#fb7185", ring: "#fda4af", tag: "BOT" },
+    cex_time_node:  { r: 27, col: "#ffb020", ring: "#ffe08a", tag: "CEX TIME", solid: true },
+    cex_buyer:      { r: 16, col: "#f59e0b", ring: "#fcd34d", tag: "CEX" },
+    cabal:          { r: 19, col: "#a78bfa", ring: "#ddd6fe", tag: "CABAL" },
+    hop2_root:      { r: 21, col: "#ef4444", ring: "#fca5a5", tag: "2-HOP" },
+    transit_burner: { r: 15, col: "#fb923c", ring: "#fed7aa", tag: "TRANSIT", dashed: true },
+  };
+
+  bNodes = nodes.map((n, i) => {
+    const st = roleStyle[n.role] || { r: 16, col: "#38bdf8", ring: "#bae6fd", tag: "WALLET" };
+    const ang = (2 * Math.PI * i) / Math.max(1, nodes.length);
+    const rad = i === 0 ? 10 : Math.min(W, H) * 0.30;
+    return {
+      ...n, ...st,
+      x: W / 2 + rad * Math.cos(ang),
+      y: H / 2 + rad * Math.sin(ang),
+      vx: 0, vy: 0,
+    };
+  });
+  const byId = Object.fromEntries(bNodes.map(n => [n.id, n]));
+  bEdges = edges.filter(e => byId[e.source] && byId[e.target]).map(e => ({ ...e, a: byId[e.source], b: byId[e.target] }));
+
+  let tPulse = 0;
+  function step() {
+    tPulse += 0.04;
+    // gentle force relaxation
+    for (let i = 0; i < bNodes.length; i++) {
+      const a = bNodes[i];
+      if (a === dragNode) continue;
+      a.vx += (W / 2 - a.x) * 0.0028;
+      a.vy += (H / 2 - a.y) * 0.0028;
+      for (let j = i + 1; j < bNodes.length; j++) {
+        const b = bNodes[j];
+        let dx = a.x - b.x, dy = a.y - b.y;
+        let dist = Math.hypot(dx, dy) || 1;
+        const minD = a.r + b.r + 54;
+        if (dist < minD) {
+          const f = (minD - dist) * 0.035;
+          const ux = dx / dist, uy = dy / dist;
+          if (a !== dragNode) { a.vx += ux * f; a.vy += uy * f; }
+          if (b !== dragNode) { b.vx -= ux * f; b.vy -= uy * f; }
+        }
+      }
+    }
+    for (const e of bEdges) {
+      let dx = e.b.x - e.a.x, dy = e.b.y - e.a.y;
+      let dist = Math.hypot(dx, dy) || 1;
+      const target = 112;
+      const f = (dist - target) * 0.009;
+      const ux = dx / dist, uy = dy / dist;
+      if (e.a !== dragNode) { e.a.vx += ux * f; e.a.vy += uy * f; }
+      if (e.b !== dragNode) { e.b.vx -= ux * f; e.b.vy -= uy * f; }
+    }
+    for (const n of bNodes) {
+      if (n === dragNode) continue;
+      n.vx *= 0.84; n.vy *= 0.84;
+      n.x = Math.max(n.r + 16, Math.min(W - n.r - 16, n.x + n.vx));
+      n.y = Math.max(n.r + 16, Math.min(H - n.r - 22, n.y + n.vy));
+    }
+
+    // Draw
+    ctx.clearRect(0, 0, W, H);
+    // Subtle dot grid
+    ctx.fillStyle = "rgba(255,255,255,0.035)";
+    for (let gx = 20; gx < W; gx += 28) for (let gy = 20; gy < H; gy += 28) ctx.fillRect(gx, gy, 1.2, 1.2);
+
+    // Edges
+    for (const e of bEdges) {
+      const col = e.kind === "cabal_cotrade" ? "#a78bfa" : (e.kind === "cex_time_node" ? "#ffb020" : "#ff3b5c");
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(e.a.x, e.a.y);
+      ctx.lineTo(e.b.x, e.b.y);
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = e.kind === "cabal_cotrade" ? 2.4 : 1.8;
+      if (e.kind === "cabal_cotrade") ctx.setLineDash([6, 4]);
+      ctx.stroke();
+      ctx.restore();
+
+      // Animated pulse packet traveling along edge!
+      const p = (tPulse * 0.35 + (e.a.x % 10) * 0.1) % 1;
+      const px = e.a.x + (e.b.x - e.a.x) * p;
+      const py = e.a.y + (e.b.y - e.a.y) * p;
+      ctx.beginPath();
+      ctx.arc(px, py, 2.3, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+    }
+
+    // Bubbles (Bubblemaps V2 glowing glass spheres + solid Time Nodes)
+    for (const n of bNodes) {
+      const isH = n === hoverNode || n === dragNode;
+      // Outer glow
+      ctx.save();
+      const grad = ctx.createRadialGradient(n.x - n.r * 0.3, n.y - n.r * 0.3, 2, n.x, n.y, n.r * 1.45);
+      if (n.solid) {
+        grad.addColorStop(0, "#ffd970");
+        grad.addColorStop(0.7, "#ffb020");
+        grad.addColorStop(1, "rgba(255,176,32,0.0)");
+      } else {
+        grad.addColorStop(0, n.col + "66");
+        grad.addColorStop(0.75, n.col + "22");
+        grad.addColorStop(1, "rgba(0,0,0,0)");
+      }
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, n.r * (isH ? 1.55 : 1.35), 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Main sphere
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+      ctx.fillStyle = n.solid ? "#ffb020" : "#101423";
+      ctx.fill();
+      ctx.lineWidth = isH ? 3 : 2;
+      ctx.strokeStyle = isH ? "#ffffff" : n.col;
+      if (n.dashed) ctx.setLineDash([4, 3]);
+      ctx.stroke();
+      ctx.restore();
+
+      // Inner tag
+      ctx.fillStyle = n.solid ? "#06070a" : "#f4f6fb";
+      ctx.font = "700 9px 'JetBrains Mono', monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(n.tag, n.x, n.y);
+
+      // Label below
+      ctx.fillStyle = isH ? "#ffffff" : "#94a3b8";
+      ctx.font = "500 10px 'Inter', sans-serif";
+      ctx.fillText(n.label.slice(0, 18), n.x, n.y + n.r + 12);
+    }
+
+    bAnim = requestAnimationFrame(step);
+  }
+  step();
+
+  function hitNode(ev) {
+    const r = canvas.getBoundingClientRect();
+    const mx = ev.clientX - r.left, my = ev.clientY - r.top;
+    for (let i = bNodes.length - 1; i >= 0; i--) {
+      const n = bNodes[i];
+      if (Math.hypot(mx - n.x, my - n.y) <= n.r + 5) return { n, mx, my };
+    }
+    return { n: null, mx, my };
+  }
+
+  canvas.onmousedown = ev => { const h = hitNode(ev); if (h.n) dragNode = h.n; };
+  window.onmouseup = () => { dragNode = null; };
+  canvas.onmousemove = ev => {
+    const h = hitNode(ev);
+    hoverNode = h.n;
+    if (dragNode) {
+      dragNode.x = h.mx; dragNode.y = h.my; dragNode.vx = 0; dragNode.vy = 0;
+    }
+    if (h.n) {
+      tip.style.display = "block";
+      tip.style.left = Math.min(W - 220, h.mx + 14) + "px";
+      tip.style.top = Math.max(8, h.my - 14) + "px";
+      tip.innerHTML = `<div style="font-weight:700;color:${h.n.col};">${esc(h.n.tag)} · ${esc(h.n.role)}</div><div class="num" style="color:var(--ink2);margin-top:3px;">${esc(h.n.label)}</div>`;
+    } else {
+      tip.style.display = "none";
+    }
+  };
+  canvas.onmouseleave = () => { hoverNode = null; tip.style.display = "none"; };
+}
+
+/* ============================================================================
+   2D RISK x ORGANICITY SCATTER PLOT
+============================================================================ */
+function renderScatter() {
+  const svg = document.getElementById("scatter");
+  const W = 820, H = 340, pL = 54, pR = 24, pT = 22, pB = 34;
   const pw = W - pL - pR, ph = H - pT - pB;
   const xOf = r => pL + (Math.min(100, Math.max(0, r)) / 100) * pw;
   const yOf = o => pT + (1 - Math.min(100, Math.max(0, o)) / 100) * ph;
   const mx = xOf(25), my = yOf(55);
-  const qCol = { ORGANIC: "#10b981", HOT_RISK: "#f59e0b", BOT_CHURN: "#94a3b8", LETHAL_TRAP: "#f43f5e" };
+  const qCol = { ORGANIC: "#00e599", HOT_RISK: "#ffb020", BOT_CHURN: "#94a3b8", LETHAL_TRAP: "#ff3b5c" };
   let s = `
-    <rect x="${pL}" y="${pT}" width="${mx - pL}" height="${my - pT}" fill="rgba(16,185,129,.12)"/>
-    <rect x="${mx}" y="${pT}" width="${pL + pw - mx}" height="${my - pT}" fill="rgba(245,158,11,.10)"/>
-    <rect x="${pL}" y="${my}" width="${mx - pL}" height="${pT + ph - my}" fill="rgba(100,116,139,.10)"/>
-    <rect x="${mx}" y="${my}" width="${pL + pw - mx}" height="${pT + ph - my}" fill="rgba(244,63,94,.14)"/>
-    <line x1="${mx}" y1="${pT}" x2="${mx}" y2="${pT + ph}" stroke="#2b3a60" stroke-dasharray="4 4"/>
-    <line x1="${pL}" y1="${my}" x2="${pL + pw}" y2="${my}" stroke="#2b3a60" stroke-dasharray="4 4"/>
-    <text x="${pL+6}" y="${pT+13}" fill="#10b981" font-size="10" font-weight="700">Чистые</text>
-    <text x="${pL+pw-6}" y="${pT+ph-6}" text-anchor="end" fill="#f43f5e" font-size="10" font-weight="700">Ловушки</text>
-    <text x="${pL+pw/2}" y="${H-5}" text-anchor="middle" fill="#94a3b8" font-size="10">Риск (%) →</text>`;
+    <rect x="${pL}" y="${pT}" width="${mx - pL}" height="${my - pT}" fill="rgba(0,229,153,0.08)"/>
+    <rect x="${mx}" y="${pT}" width="${pL + pw - mx}" height="${my - pT}" fill="rgba(255,176,32,0.08)"/>
+    <rect x="${pL}" y="${my}" width="${mx - pL}" height="${pT + ph - my}" fill="rgba(255,255,255,0.02)"/>
+    <rect x="${mx}" y="${my}" width="${pL + pw - mx}" height="${pT + ph - my}" fill="rgba(255,59,92,0.10)"/>
+    <rect x="${pL}" y="${pT}" width="${pw}" height="${ph}" fill="none" stroke="rgba(255,255,255,0.09)"/>
+    <line x1="${mx}" y1="${pT}" x2="${mx}" y2="${pT + ph}" stroke="rgba(255,255,255,0.14)" stroke-dasharray="5 5"/>
+    <line x1="${pL}" y1="${my}" x2="${pL + pw}" y2="${my}" stroke="rgba(255,255,255,0.14)" stroke-dasharray="5 5"/>
+    <text x="${pL+12}" y="${pT+20}" fill="#00e599" font-size="11" font-weight="700">${lang==="ru"?"ЧИСТАЯ ОРГАНИКА":"ORGANIC"}</text>
+    <text x="${pL+pw-12}" y="${pT+20}" text-anchor="end" fill="#ffb020" font-size="11" font-weight="700">${lang==="ru"?"ГОРЯЧИЙ РИСК (ЖИВОЙ СПРОС)":"HOT RISK"}</text>
+    <text x="${pL+12}" y="${pT+ph-12}" fill="#6c7693" font-size="11" font-weight="700">${lang==="ru"?"МЁРТВЫЕ БОТЫ":"BOT CHURN"}</text>
+    <text x="${pL+pw-12}" y="${pT+ph-12}" text-anchor="end" fill="#ff3b5c" font-size="11" font-weight="700">${lang==="ru"?"СМЕРТЕЛЬНАЯ ЛОВУШКА":"LETHAL TRAP"}</text>
+    <text x="${pL+pw/2}" y="${H-10}" text-anchor="middle" fill="#6c7693" font-size="11">${lang==="ru"?"Риск ловушки (%) →":"Trap Risk (%) →"}</text>
+    <text x="16" y="${pT+ph/2}" transform="rotate(-90 16 ${pT+ph/2})" text-anchor="middle" fill="#38bdf8" font-size="11">${lang==="ru"?"Органика (0–100) ↑":"Organicity ↑"}</text>`;
   launches.forEach(it => {
     const cx = xOf(it.trap_risk_pct || 0), cy = yOf(it.organicity || 0);
+    const col = qCol[it.quadrant] || "#38bdf8";
     const sel = it.mint === selectedMint;
-    s += `<g style="cursor:pointer" onclick="selectToken('${esc(it.mint)}')">
-      <circle cx="${cx}" cy="${cy}" r="${sel ? 8 : 5.5}" fill="${qCol[it.quadrant]||'#22d3ee'}" stroke="${sel?'#fff':'#0b1020'}" stroke-width="2"/>
-      <text x="${cx}" y="${cy-9}" text-anchor="middle" fill="#e2e8f0" font-size="10" font-weight="700">$${esc(it.symbol)}</text>
+    s += `<g style="cursor:pointer" onclick="selectToken('${esc(it.mint)}');setTab('audit',document.querySelector('[data-tab=audit]'));">
+      <circle cx="${cx}" cy="${cy}" r="${sel ? 14 : 9}" fill="${col}" fill-opacity="0.22"/>
+      <circle cx="${cx}" cy="${cy}" r="${sel ? 8 : 6}" fill="${col}" stroke="${sel?'#fff':'#06070a'}" stroke-width="2"/>
+      <text x="${cx}" y="${cy - 13}" text-anchor="middle" fill="#f4f6fb" font-size="11" font-weight="700">$${esc(it.symbol)}</text>
     </g>`;
   });
-  return `<svg class="viz" style="height:180px;" viewBox="0 0 ${W} ${H}">${s}</svg>`;
+  svg.innerHTML = s;
 }
 
 async function selectToken(mint) {
   selectedMint = mint;
-  renderList();
+  renderFeed();
   try {
-    const d = await fetch("/api/token/" + encodeURIComponent(mint)).then(r => r.json());
-    const q = QUAD[d.quadrant] || QUAD.BOT_CHURN;
-    const risk = Number(d.trap_risk_pct ?? 0);
-    const org = Number(d.organicity ?? 0);
-    const riskCol = risk >= 35 ? "var(--red)" : (risk >= 12 ? "var(--amber)" : "var(--green)");
-    const orgCol = org >= 55 ? "var(--green)" : (org >= 35 ? "var(--amber)" : "var(--red)");
-    const fv2 = d.features_v2 || {};
-    const orgHint = org >= 60 ? `Живой спрос: ${fv2.n_progs_10s || 0} разных терминалов` : `Слабая органика: почти одни скрипты/боты`;
-    const riskHint = risk >= 35 ? "Очень высокий шанс дампа в розницу" : (risk >= 12 ? "Есть тревожные признаки" : "Явных признаков ловушки нет");
-
-    const topReasons = (d.shap_waterfall || []).slice(0, 4).map(w => {
-      const pos = w.delta_pct >= 0;
-      const col = pos ? "var(--red)" : "var(--green)";
-      return `<div class="reason">
-        <span>${esc(humanReason(w))}</span>
-        <span class="reason-delta" style="color:${col};">${pos ? "+" : ""}${w.delta_pct}%</span>
-      </div>`;
-    }).join("") || '<div class="clean-note">Сильных негативных факторов нет.</div>';
-
-    const att = d.attestation;
-    const attLine = att
-      ? `Сертификат: <strong>${esc(att.cert_kind)}</strong> (${att.verified ? "Ed25519 подпись верна ✓" : "ошибка"})\nSAS: ${esc(att.sas_program || "")}\nHash (94B Borsh): ${esc(att.attestation_hash || "")}\nSig: ${esc((att.signature || "").slice(0, 44))}…`
-      : "Аттестация не выпущена";
-
-    document.getElementById("detail-card").innerHTML = `
-      <div class="verdict ${q.cls}">
-        <div>
-          <div class="verdict-title">$${esc(d.symbol || "?")} — ${q.title}</div>
-          <div class="verdict-desc">${q.desc}</div>
-        </div>
-        <span class="tag tag-${q.cls}" style="font-size:13px;">${d.action === "BLOCK" ? "БЛОКИРОВАТЬ" : (d.action === "CAUTION" ? "ОСТОРОЖНО" : "МОЖНО БРАТЬ")}</span>
-      </div>
-
-      <div class="bars">
-        <div class="bar-box">
-          <div class="bar-top"><span class="bar-lbl">Риск ловушки</span><span class="bar-num" style="color:${riskCol};">${risk.toFixed(1)}%</span></div>
-          <div class="track"><div class="fill" style="width:${Math.min(100, risk)}%;background:${riskCol};"></div></div>
-          <div class="bar-hint">${riskHint}</div>
-        </div>
-        <div class="bar-box">
-          <div class="bar-top"><span class="bar-lbl">Живые люди (Органика)</span><span class="bar-num" style="color:${orgCol};">${org.toFixed(0)} / 100</span></div>
-          <div class="track"><div class="fill" style="width:${Math.min(100, org)}%;background:${orgCol};"></div></div>
-          <div class="bar-hint">${orgHint}</div>
-        </div>
-      </div>
-
-      <div>
-        <div class="sec-title">Почему такой вердикт</div>
-        <div class="reasons">${topReasons}</div>
-      </div>
-
-      <div>
-        <div class="sec-title">Связи кошельков</div>
-        ${renderGraph(d.cluster_graph)}
-      </div>
-
-      <details>
-        <summary>Для разработчиков и жюри: 2D-карта, подпись Solana и тест x402</summary>
-        <div class="tech">
-          <div>
-            <div style="margin-bottom:6px;font-weight:700;color:var(--text);">2D-карта всех запусков</div>
-            ${renderScatterSVG()}
-          </div>
-          <div>
-            <div style="margin-bottom:6px;font-weight:700;color:var(--text);">Ончейн-аттестация (Solana Ed25519 / SAS)</div>
-            <div class="log">${attLine}</div>
-          </div>
-          <div>
-            <button class="btn" onclick="runX402()">Проверить x402 оплату ($0.001 USDC)</button>
-            <div class="log" id="x402-out" style="display:none;"></div>
-          </div>
-        </div>
-      </details>
-    `;
+    const r = await fetch("/api/token/" + encodeURIComponent(mint));
+    if (!r.ok) return;
+    const d = await r.json();
+    renderDetail(d);
+    renderScatter();
   } catch (e) {}
+}
+
+function openFakeGrad() {
+  if (fakeGrads.length && fakeGrads[0].mint) {
+    selectToken(fakeGrads[0].mint);
+  }
 }
 
 async function runX402() {
   if (!selectedMint) return;
-  const out = document.getElementById("x402-out");
-  out.style.display = "block";
-  out.textContent = "1) Запрос без оплаты -> ждём HTTP 402...\n";
+  const log = document.getElementById("x402-log");
+  log.textContent = `1) GET /api/v2/forensics/${shortAddr(selectedMint)}  (no payment header)\n`;
   const r1 = await fetch("/api/v2/forensics/" + encodeURIComponent(selectedMint));
   const j1 = await r1.json();
-  out.textContent += `   Ответ: HTTP ${r1.status} (${j1.error || ""}) — цена 0.001 USDC\n`;
-  if (r1.status === 402 && j1.accepts && j1.accepts[0]) {
+  log.textContent += `   ← HTTP ${r1.status} ${j1.error || ""} · accepts: 0.001 USDC (${j1.accepts?.[0]?.network || "solana-mainnet"})\n`;
+  if (r1.status === 402 && j1.accepts?.[0]) {
     const acc = j1.accepts[0];
-    const pay = btoa(JSON.stringify({ x402Version: 1, network: acc.network, amount: acc.maxAmountRequired, payTo: acc.payTo, txSignature: "DemoUiSolanaUsdcTx" + Date.now() + "AAAA" }));
-    out.textContent += "2) Агент подписывает платёж 0.001 USDC и повторяет запрос...\n";
+    const pay = btoa(JSON.stringify({ x402Version: 1, network: acc.network, amount: acc.maxAmountRequired, payTo: acc.payTo, txSignature: "SolanaUsdcX402_" + Date.now() + "_DEMO" }));
+    log.textContent += `2) Signing 0.001 USDC & retrying with X-PAYMENT...\n`;
     const r2 = await fetch("/api/v2/forensics/" + encodeURIComponent(selectedMint), { headers: { "X-PAYMENT": pay } });
     const j2 = await r2.json();
-    out.textContent += `   Ответ: HTTP ${r2.status} OK · вердикт=${j2.action} · риск=${j2.trap_risk_pct}%`;
+    log.textContent += `   ← HTTP ${r2.status} OK · settled=true · action=${j2.action} · trap=${j2.trap_risk_pct}% · org=${j2.organicity}/100`;
+    loadData();
   }
 }
 
-loadAll();
-setInterval(loadAll, 5000);
+async function loadData() {
+  try {
+    const [st, ls, fg] = await Promise.all([
+      fetch("/api/stats").then(r => r.json()),
+      fetch("/api/launches?limit=50").then(r => r.json()),
+      fetch("/api/fake-grads").then(r => r.json()),
+    ]);
+    document.getElementById("st-saved").textContent = "+" + (st.saved_sol_est ?? 0) + " SOL";
+    document.getElementById("st-traps").textContent = (st.quadrants && st.quadrants.LETHAL_TRAP) || 0;
+    document.getElementById("x402-counter").textContent = "paid: " + ((st.x402 && st.x402.paid_calls) || 0) + " ($" + (((st.x402 && st.x402.revenue_usdc) || 0).toFixed(3)) + ")";
+
+    fakeGrads = fg.alerts || [];
+    const rib = document.getElementById("fg-ribbon");
+    if (fakeGrads.length) {
+      const a = fakeGrads[0];
+      rib.style.display = "flex";
+      document.getElementById("fg-text").innerHTML = lang === "ru"
+        ? `<b>${esc(shortAddr(a.mint))}</b> — ручной пул на <b>${Number(a.quote_sol||0).toFixed(0)} SOL</b> в обход кривой Pump.fun (LP у скамера!)`
+        : `<b>${esc(shortAddr(a.mint))}</b> — manual <b>${Number(a.quote_sol||0).toFixed(0)} SOL</b> PumpSwap pool without CompleteEvent (creator holds LP!)`;
+    } else {
+      rib.style.display = "none";
+    }
+
+    launches = ls.launches || [];
+    renderFeed();
+    if (!selectedMint && launches.length) selectToken(launches[0].mint);
+  } catch (e) {}
+}
+
+document.getElementById("search-input").addEventListener("input", e => {
+  searchQuery = e.target.value;
+  renderFeed();
+});
+
+loadData();
+setInterval(loadData, 5000);
 </script>
 </body>
 </html>

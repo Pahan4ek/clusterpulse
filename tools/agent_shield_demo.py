@@ -164,6 +164,25 @@ def build_demo_db(tmp_dir: Path):
                                   [_ev_trade(m_jito, w, True, 1_000_000_000, 95_000_000_000_000, T0 + 60, dev_jito)],
                                   pre_bals={w: 1_050_000_000}, cu_price=50_000, jito_tip_lam=2_000_000, alt_b=alt_farm))
 
+    # 2b. HOT RISK (amber quadrant): big slot-0 buy, BUT 5 diverse retail routers & normal balances!
+    m_hot, dev_hot = _pk(70), _pk(71)
+    mints["HOTMEME"] = b58encode(m_hot)
+    sc.on_frame(_mirage_frame(S0 + 150, 10, 70, dev_hot, PUMP_PROGRAM, PUMP_PROGRAM,
+                              [_ev_create(m_hot, dev_hot, "HOTMEME", T0 + 90, "ipfs://hot-meme")]))
+    # 2 early slot-0 snipers take ~28% supply
+    for i in range(2):
+        sw = _pk(72 + i)
+        sc.on_frame(_mirage_frame(S0 + 150, 11 + i, 71 + i, sw, PUMP_PROGRAM, PUMP_PROGRAM,
+                                  [_ev_trade(m_hot, sw, True, 2_200_000_000, 140_000_000_000_000, T0 + 90, dev_hot)],
+                                  pre_bals={sw: 12_000_000_000}))
+    # + 5 genuine retail buyers across 5 different terminals!
+    hot_bals = [4_500_000_000, 9_200_000_000, 18_000_000_000, 2_800_000_000, 7_100_000_000]
+    for i in range(5):
+        rw = _pk(75 + i)
+        sc.on_frame(_mirage_frame(S0 + 152 + i, 35 + i * 7, 74 + i, rw, ROUTERS[i], PUMP_PROGRAM,
+                                  [_ev_trade(m_hot, rw, True, 350_000_000, 18_000_000_000_000, T0 + 92 + i, dev_hot)],
+                                  pre_bals={rw: hot_bals[i]}))
+
     # 3-5. REPEAT CABAL (4 wallets with 0 transfers between them hitting 3 launches in a row!)
     cabal_ws = [_pk(40 + i) for i in range(4)]
     for k, sym in enumerate(["CAB1", "CAB2", "CAB3"]):
