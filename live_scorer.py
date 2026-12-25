@@ -57,9 +57,13 @@ except ImportError:
 
 from live import funding as fundmod
 from live import mirage
+from live import scoring_v2
+from live.attestation import ATTESTATION_SCHEMA, AttestationIssuer
+from live.cabal import CabalGraph, UriTracker, WalletOrganicityCache
 from live.devdb import DevDB
 from live.model import Model
 from live.pump_events import PUMP_PROGRAM, SOL_QUOTE, events_from_logs, events_from_tx
+from live.pumpswap import FakeGradDetector
 from live.state import Launch, TickerWindow
 
 DECIDE_AFTER = float(os.environ.get("DECIDE_AFTER", 12))     # с после создания: 10 с окна + запас на confirmed
@@ -77,12 +81,20 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS scores (
     mint TEXT PRIMARY KEY, creator TEXT, symbol TEXT, name TEXT, c_ts INTEGER, c_slot INTEGER,
     score REAL, level TEXT, reasons TEXT, features TEXT, scored_at INTEGER, lag_s REAL);
+CREATE TABLE IF NOT EXISTS scores_v2 (
+    mint TEXT PRIMARY KEY, pred_v2 REAL, trap_risk_pct REAL, organicity REAL, quadrant TEXT,
+    level_v2 TEXT, flags TEXT, waterfall TEXT, features_v2 TEXT, scored_at INTEGER);
 CREATE TABLE IF NOT EXISTS stage2 (
     mint TEXT PRIMARY KEY, org_buyers_5m INTEGER, direct_share REAL, top_prog_share REAL,
     n_progs INTEGER, flag TEXT, at INTEGER);
 CREATE TABLE IF NOT EXISTS funding (
     mint TEXT PRIMARY KEY, n_early INTEGER, n_cluster INTEGER, share_sol REAL, n_fresh INTEGER,
     n_groups INTEGER, dev_funder TEXT, cluster TEXT, real_spent REAL, real_net REAL, at INTEGER);
+CREATE TABLE IF NOT EXISTS funding_v2 (
+    mint TEXT PRIMARY KEY, cex_clusters TEXT, two_hop_links TEXT, at INTEGER);
+CREATE TABLE IF NOT EXISTS fake_graduations (
+    pool TEXT PRIMARY KEY, mint TEXT, kind TEXT, severity TEXT, creator TEXT,
+    quote_sol REAL, drain_share REAL, reason TEXT, slot INTEGER, sig TEXT, ts INTEGER, at INTEGER);
 CREATE TABLE IF NOT EXISTS outcomes (
     mint TEXT PRIMARY KEY, graduated INTEGER, t_grad INTEGER, last_ts INTEGER, n_tr INTEGER,
     n_wal INTEGER, peak_mc REAL, rest_n INTEGER, rest_spent REAL, rest_net REAL,
@@ -273,6 +285,15 @@ class Scorer:
         self.db.execute("pragma journal_mode=wal")
         self.db.executescript(SCHEMA)
         self.tickers = TickerWindow()
+        self.uris = UriTracker()
+        self.uri_reused = {}
+        self.cabal = CabalGraph(self.db)
+        self.wallet_cache = WalletOrganicityCache()
+        self.fake_grad = FakeGradDetector()
+        self.attester = AttestationIssuer(
+            conn=self.db,
+            key_path=None if replay else (ROOT / ".attestation_key.json"),
+        )
         self.wal_launches = {}       # кошелёк -> в скольких запусках торговал (для отсева ботов)
         self.launches = {}
         self.comp = {}
@@ -301,16 +322,18 @@ class Scorer:
 
     # ---------- входящие ----------
     def on_frame(self, frame):
-        """Кадр Solami Mirage (bytes SubscribeUpdate): транзакция целиком, добор не нужен."""
-        u = mirage.parse(frame)
+        """Кадр Solami Mirage (bytes SubscribeUpdate): транзакция целиком + 0-RPC телеметрия v2."""
+        u = mirage.parse_rich(frame)
         if u[0] != "tx":
             return
-        _, slot, sig, failed, events = u
+        _, slot, sig, failed, events, tx_meta = u
         self.st["msgs"] += 1
         if failed:
             self.st["failed_tx"] += 1
             return
-        self.dispatch(events, slot, sig)
+        self.dispatch(events, slot, sig, tx_meta=tx_meta)
+        for pev, _ in tx_meta.get("pumpswap_events") or ():
+            self.on_pumpswap_event(pev, slot, sig)
 
     def on_message(self, raw):
         if isinstance(raw, (bytes, bytearray)):
@@ -348,19 +371,69 @@ class Scorer:
             return
         self.dispatch(events_from_logs(logs), slot, sig)
 
-    def dispatch(self, events, slot, sig):
+    def dispatch(self, events, slot, sig, tx_meta=None):
         for ev, outer in events:
             if self.replay:
                 self.clock = max(self.clock, float(ev["timestamp"]))
             k = ev["kind"]
             if k == "create":
-                self.on_create(ev, slot, sig)
+                self.on_create(ev, slot, sig, create_meta=tx_meta)
             elif k == "trade":
-                self.on_trade(ev, slot, sig, outer)
+                self.on_trade(ev, slot, sig, outer, tx_meta=tx_meta)
             elif k == "complete":
                 self.on_complete(ev)
 
-    def on_create(self, ev, slot, sig=None):
+    def on_pumpswap_event(self, ev, slot, sig):
+        """Обработка событий PumpSwap AMM: Fake Graduation (обход кривой) и быстрый вынос LP."""
+        fg = getattr(self, "fake_grad", None)
+        if fg is None:
+            return
+        if self.replay:
+            self.clock = max(self.clock, float(ev.get("timestamp") or 0))
+        kind = ev.get("kind")
+        alert = None
+        if kind == "create_pool":
+            alert = fg.on_create_pool(ev, slot, sig, is_graduated_fn=self.devdb.is_graduated)
+        elif kind == "withdraw":
+            alert = fg.on_withdraw(ev, slot, sig)
+        if not alert:
+            return
+        self.st["fake_grads"] = self.st.get("fake_grads", 0) + 1
+        try:
+            self.db.execute(
+                "insert or replace into fake_graduations values (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (alert["pool"], alert.get("mint"), alert["kind"], alert["severity"],
+                 alert.get("creator") or alert.get("user"),
+                 alert.get("quote_sol") or alert.get("quote_out_sol") or 0.0,
+                 alert.get("drain_share") or 0.0, alert["reason"], slot, sig,
+                 int(alert["ts"]), int(self.now())),
+            )
+        except sqlite3.OperationalError:
+            pass
+        attester = getattr(self, "attester", None)
+        if attester is not None and alert.get("mint"):
+            attester.issue(
+                mint=alert["mint"],
+                slot=slot,
+                scored_at=int(alert["ts"]),
+                trap_risk_pct=95.0,
+                organicity=5.0,
+                quadrant="LETHAL_TRAP",
+                flags=[alert["kind"].lower()],
+                features=alert,
+                cert_kind="FAKE_GRAD_ALERT",
+            )
+        print(f"[{time.strftime('%H:%M:%S')}] 🚨 {alert['kind']} | {(alert.get('mint') or alert['pool'])[:12]}… | {alert['reason']}")
+        if self.tg.on:
+            from html import escape as e
+            m = alert.get("mint") or alert["pool"]
+            self.tg.send(
+                f"🚨 <b>{e(alert['kind'])}</b> ({e(alert['severity'])})\n"
+                f"├ {e(alert['reason'])}\n"
+                f"└ <code>{e(m)}</code>"
+            )
+
+    def on_create(self, ev, slot, sig=None, create_meta=None):
         mint = ev["mint"]
         if mint in self.launches:
             return
@@ -368,6 +441,8 @@ class Scorer:
         # поэтому пишем их до фильтра. История считается строго раньше ts, добавлять можно сразу
         self.devdb.add_launch(ev["creator"], mint, ev["timestamp"])
         comp = self.tickers.add_and_count(ev["symbol"], ev["creator"], ev["timestamp"])
+        uris = getattr(self, "uris", None)
+        uri_cnt = uris.add_and_count(ev.get("uri"), ev["creator"], ev["timestamp"]) if uris else 0
         if ev.get("quote_mint", SOL_QUOTE) != SOL_QUOTE:
             self.st["creates_other_quote"] += 1       # модель училась только на котировке в SOL
             return
@@ -378,28 +453,32 @@ class Scorer:
             self.pending.pop(mint, None)
             return
         self.st["creates"] += 1
-        L = Launch(ev, slot, self.now())
+        L = Launch(ev, slot, self.now(), create_meta=create_meta)
         L.create_sig = sig
         self.launches[mint] = L
         self.comp[mint] = comp
-        for _, tev, tslot, tsig, touter in self.pending.pop(mint, ()):
-            self._add(L, tev, tslot, tsig, touter)
+        if hasattr(self, "uri_reused"):
+            self.uri_reused[mint] = uri_cnt
+        for item in self.pending.pop(mint, ()):
+            _, tev, tslot, tsig, touter = item[:5]
+            tmeta = item[5] if len(item) > 5 else None
+            self._add(L, tev, tslot, tsig, touter, tx_meta=tmeta)
 
-    def on_trade(self, ev, slot, sig, outer):
+    def on_trade(self, ev, slot, sig, outer, tx_meta=None):
         if ev["mint"] in self.skip:
             return
         self.st["trades"] += 1
         L = self.launches.get(ev["mint"])
         if L is not None:
-            self._add(L, ev, slot, sig, outer)
+            self._add(L, ev, slot, sig, outer, tx_meta=tx_meta)
             return
         self.st["trades_unknown"] += 1
         lst = self.pending.get(ev["mint"])
         if lst is not None or len(self.pending) < 50_000:
-            self.pending.setdefault(ev["mint"], []).append((self.now(), ev, slot, sig, outer))
+            self.pending.setdefault(ev["mint"], []).append((self.now(), ev, slot, sig, outer, tx_meta))
 
-    def _add(self, L, ev, slot, sig, outer):
-        if L.add_trade(ev, slot, sig, outer):
+    def _add(self, L, ev, slot, sig, outer, tx_meta=None):
+        if L.add_trade(ev, slot, sig, outer, tx_meta=tx_meta):
             self.wal_launches[ev["user"]] = self.wal_launches.get(ev["user"], 0) + 1
 
     def is_bot(self, u):
@@ -409,6 +488,9 @@ class Scorer:
     def on_complete(self, ev):
         self.st["completes"] += 1
         self.devdb.mark_graduated(ev["mint"], ev["timestamp"])
+        fg = getattr(self, "fake_grad", None)
+        if fg is not None:
+            fg.mark_legit_graduation(ev["mint"])
         L = self.launches.get(ev["mint"])
         if L is not None:
             L.grad_ts = ev["timestamp"]
@@ -459,9 +541,17 @@ class Scorer:
             self.db.execute("insert or replace into funding values (?,?,?,?,?,?,?,?,?,?,?)",
                             (mint, r["n"], len(cl), r["share_sol"], r["fresh"], len(r["groups"]),
                              r["dev_info"]["funder"], json.dumps(cl), None, None, int(self.now())))
+            try:
+                self.db.execute("insert or replace into funding_v2 values (?,?,?,?)",
+                                (mint, json.dumps(r.get("cex_clusters", [])),
+                                 json.dumps(r.get("two_hop_links", [])), int(self.now())))
+            except sqlite3.OperationalError:
+                pass
+            cex_n = len(r.get("cex_clusters", []))
+            hop2_n = len(r.get("two_hop_links", []))
             print(f"[{time.strftime('%H:%M:%S')}] 🔎 {(L.symbol if L else mint[:8])[:12]:12s} dev cluster "
                   f"{len(cl)}/{r['n']} early buyers ({r['share_sol']:.0%} of early SOL), fresh {r['fresh']}, "
-                  f"other groups {len(r['groups'])} | rpc {self.fund_rpc.calls:,}")
+                  f"other groups {len(r['groups'])}, CEX Time Nodes {cex_n}, 2-hop {hop2_n} | rpc {self.fund_rpc.calls:,}")
             if L is not None:
                 L.funding = r
             self.tg.send(self.funding_text(r, self.funding_context(L, r)), reply_to=mint)
@@ -505,8 +595,12 @@ class Scorer:
         else:
             rows.append(f"no funding links to the dev among {n} early buyers")
         for g in r["groups"][:2]:
-            rows.append(f"{len(g['wallets'])} {'more' if c else f'of {n} early buyers'} share one funder "
+            hop_lbl = " (2-hop)" if g.get("hops") == 2 else ""
+            rows.append(f"{len(g['wallets'])} {'more' if c else f'of {n} early buyers'} share one funder{hop_lbl} "
                         f"{g['funder'][:4]}…{g['funder'][-4:]}")
+        for cc in r.get("cex_clusters", [])[:2]:
+            rows.append(f"CEX Time Node ({cc['cex']}): {len(cc['wallets'])} buyers withdrew ~{cc['median_sol']:.2f} SOL "
+                        f"within {cc.get('span_sec', 0)} s")
         rows += list(extra)
         rows.append(f"{r['fresh']} of {n} were fresh wallets (≤2 transactions before buying)")
         return "↳ <b>5-min funding check</b>\n" + "\n".join(f"├ {x}" for x in rows[:-1]) + f"\n└ {rows[-1]}"
@@ -526,36 +620,77 @@ class Scorer:
         else:
             txt = "; ".join(f"{reason_text(k, v)} ({r:.0%} traps)" for k, v, r in reasons)
         L.scored, L.score, L.level = True, p, lvl
+        # --- ClusterPulse v2: 0-RPC Mirage + Cabal Co-Trading + 2D Score + TreeSHAP ---
+        early_nondev = L.early_nondev_buyers(max_rs=10, max_rt=10)
+        cabal = getattr(self, "cabal", None)
+        cabal_info = cabal.check_launch(early_nondev, L.ts) if cabal is not None else None
+        if cabal is not None and not L.gap:
+            cabal.record_launch(L.mint, L.ts, early_nondev, is_bot=self.is_bot)
+        uri_cnt = getattr(self, "uri_reused", {}).get(L.mint, 0)
+        v2_feats = L.features_v2(cabal_info=cabal_info, wallet_cache=getattr(self, "wallet_cache", None), uri_reused=uri_cnt)
+        v2 = scoring_v2.evaluate(self.model, f, v2_feats, lang=ALERT_LANG)
+        L.v2_assessment = v2
+
         if L.gap:
             lvl = "gap"                # окно 10 с пересекло обрыв: признаки неполные
         lag = self.now() - L.seen_at
         self.db.execute("insert or replace into scores values (?,?,?,?,?,?,?,?,?,?,?,?)",
                         (L.mint, L.creator, L.symbol, L.name, L.ts, L.slot, p, lvl, txt,
                          json.dumps(f), int(self.now()), lag))
+        try:
+            self.db.execute("insert or replace into scores_v2 values (?,?,?,?,?,?,?,?,?,?)",
+                            (L.mint, v2["pred_v2"], v2["trap_risk_pct"], v2["organicity"], v2["quadrant"],
+                             "gap" if L.gap else v2["level_v2"], json.dumps(v2["flags"]),
+                             json.dumps(v2["waterfall"], ensure_ascii=False),
+                             json.dumps(v2_feats, ensure_ascii=False), int(self.now())))
+        except sqlite3.OperationalError:
+            pass
+        attester = getattr(self, "attester", None)
+        if attester is not None and not L.gap:
+            attester.issue(
+                mint=L.mint,
+                slot=L.slot,
+                scored_at=int(self.now()),
+                trap_risk_pct=v2["trap_risk_pct"],
+                organicity=v2["organicity"],
+                quadrant=v2["quadrant"],
+                flags=v2["flags"],
+                features={"v1": f, "v2": v2_feats},
+            )
         self.st["scored"] += 1
         if lvl == "yellow":
             self.st["yellow"] += 1
         if lvl == "red":
             self.st["red"] += 1
             active = (f["n_wal_10s"] or 0) >= MIN_WALLETS_ALERT
-            line = (f"[{time.strftime('%H:%M:%S')}] 🔴 {L.symbol[:12]:12s} {p:.2f} "
-                    f"| {L.mint} | {txt or 'combination of signals'}")
+            line = (f"[{time.strftime('%H:%M:%S')}] 🔴 {L.symbol[:12]:12s} v1={p:.2f} v2={v2['trap_risk_pct']:.0f}% "
+                    f"org={v2['organicity']:.0f} [{v2['quadrant']}] | {L.mint} | {txt or 'combination of signals'}")
             print(line)
             if active:
-                self.tg.send(self.alert_text(L, p, reasons), mint=L.mint)
+                self.tg.send(self.alert_text(L, p, reasons, v2=v2), mint=L.mint)
                 L.alerted = self.tg.on
 
-    def alert_text(self, L, p, reasons):
+    def alert_text(self, L, p, reasons, v2=None):
         from html import escape as e
         base = self.model.meta["base_rate"]
         m = L.mint
         links = (f'<a href="https://pump.fun/coin/{m}">pump.fun</a> · <a href="https://gmgn.ai/sol/token/{m}">gmgn</a>'
                  f' · <code>{m[:4]}…{m[-4:]}</code>')
+        v2_lines = []
+        if v2:
+            v2_lines.append(f"├ 2D: <b>{e(v2['quadrant'])}</b> · trap {v2['trap_risk_pct']:.0f}% · organicity {v2['organicity']:.0f}/100")
+            for wf in v2.get("waterfall", [])[:3]:
+                sign = "+" if wf["delta_pct"] >= 0 else ""
+                v2_lines.append(f"├ SHAP {sign}{wf['delta_pct']:.1f}%: {e(str(wf['label']))}")
         if ALERT_LANG == "ru":
-            txt = "\n".join(f"├ {e(reason_text(k, v, 'ru'))} (ловушек в такой группе {r:.0%})" for k, v, r in reasons)
-            return f"🔴 <b>${e(L.symbol)}</b> — риск {p:.0%} (база {base:.0%})\n{txt or '├ комбинация признаков'}\n└ {links}"
-        txt = "\n".join(f"├ {e(reason_text(k, v))} — {r:.0%} of such launches were traps" for k, v, r in reasons)
-        return (f"🔴 <b>${e(L.symbol)}</b> — trap risk {p:.0%} (market base {base:.0%})\n"
+            txt = "\n".join(v2_lines) if v2_lines else "\n".join(
+                f"├ {e(reason_text(k, v, 'ru'))} (ловушек в такой группе {r:.0%})" for k, v, r in reasons
+            )
+            return f"🔴 <b>${e(L.symbol)}</b> — риск {(v2['pred_v2'] if v2 else p):.0%} (база {base:.0%})\n{txt or '├ комбинация признаков'}\n└ {links}"
+        txt = "\n".join(v2_lines) if v2_lines else "\n".join(
+            f"├ {e(reason_text(k, v))} — {r:.0%} of such launches were traps" for k, v, r in reasons
+        )
+        return (f"🔴 <b>${e(L.symbol)}</b> — trap risk {(v2['pred_v2'] if v2 else p):.0%} (market base {base:.0%})\n"
                 f"{txt or '├ combination of signals'}\n"
                 f"├ scored {self.now() - L.seen_at:.0f} s after creation · {e(self.source)}\n"
                 f"└ {links}")
@@ -618,12 +753,17 @@ class Scorer:
     def close(self, L, why):
         o = L.outcome(self.is_bot)
         o_real = None
+        linked = set()
         if L.funding:
-            linked = L.funding["cluster"] | L.funding["group_wallets"]
+            linked = (L.funding["cluster"] | L.funding["group_wallets"]
+                      | L.funding.get("cex_cluster_wallets", set()))
             # кто продавал, ничего не купив на кривой, получил токены переводом — тоже свои
             o_real = L.outcome(lambda u: self.is_bot(u) or u in linked or L.wallets[u][2] < 0.001)
             self.db.execute("update funding set real_spent=?, real_net=? where mint=?",
                             (o_real["rest_spent"], o_real["rest_net"], L.mint))
+        wc = getattr(self, "wallet_cache", None)
+        if wc is not None and not L.gap:
+            wc.record_outcome(L.wallets, L.creator, cluster_wallets=linked, is_bot=self.is_bot)
         if why in ("silent", "age") and not L.gap:
             self.tg.send(self.outcome_text(L, o, o_real), reply_to=L.mint)
         self.db.execute("insert or replace into outcomes values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -632,6 +772,8 @@ class Scorer:
                          o["l5_net"], o["dev_net"], "gap" if L.gap else why, int(self.now())))
         del self.launches[L.mint]
         self.comp.pop(L.mint, None)
+        if hasattr(self, "uri_reused"):
+            self.uri_reused.pop(L.mint, None)
         self.st["closed"] += 1
 
     def flush_all(self, close=False):
@@ -808,6 +950,8 @@ def main():
     ap.add_argument("--replay", help="прогнать записанный файл без сети")
     ap.add_argument("--source", choices=["auto", "mirage", "ws"], default=os.environ.get("SOURCE", "auto"),
                     help="mirage — Solami Mirage; ws — logsSubscribe; auto — mirage при SOLAMI_API_KEY")
+    ap.add_argument("--web-port", type=int, default=int(os.environ.get("WEB_PORT", 0)),
+                    help="запустить Live Forensics Web UI + MCP + x402 API на указанном порту (0 = выкл)")
     a = ap.parse_args()
     src_kind = a.source
     if src_kind == "auto":
@@ -842,6 +986,10 @@ def main():
     m = sc.model.meta
     if not a.replay:
         sc.tg.check()
+    if a.web_port and not a.replay:
+        from live import api_server
+        api_server.start_server(port=a.web_port, live_db=LIVE_DB, dev_db=DEV_DB, background=True)
+        print(f"[WEB] ClusterPulse v2 Forensics UI + MCP + x402: http://127.0.0.1:{a.web_port}")
     print("=" * 72)
     print("  ClusterPulse — live pump.fun launch risk scorer")
     print(f"  model: census {m['trained_on']}, held-out week AUC {m['holdout']['auc']:.3f}")

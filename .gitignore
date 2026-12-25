@@ -1,5 +1,6 @@
 # --- secrets: never commit ---
 .env
+.attestation_key.json
 credentials.json
 *.pem
 *.key

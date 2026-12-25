@@ -153,6 +153,11 @@ python tests/test_live.py                       # synthetic events → decoder �
 python tests/test_mirage.py                     # Mirage decoder vs logs on a recorded stream
 python tests/test_funding.py                    # funding check on a fake RPC
 python tests/test_funding_check.py              # funding report end to end, fake RPC
+python tests/test_v2.py                         # v2 suite: 0-RPC Mirage, CEX Time Nodes, Cabal, TreeSHAP, PumpSwap, Attestations, MCP, x402
+python tools/agent_shield_demo.py               # offline end-to-end AI Agent Shield + x402 + MCP demo
+python tools/agent_shield_demo.py --serve 8095  # run demo and keep Live Forensics Web UI open on :8095
+python live_scorer.py --web-port 8095           # live scorer + embedded Web UI + HTTP MCP + x402
+python -m live.mcp_server                       # stdio MCP server for Claude / Cursor / AI trading agents
 python live_scorer.py --record raw.jsonl        # record raw messages (frames in Mirage mode)
 python live_scorer.py --replay raw.jsonl        # replay without network, into replay/live.db
 python live_report.py                           # live levels vs outcomes from live.db
@@ -169,16 +174,30 @@ python tools/backtest_table.py                     # held-out table -> model/bac
 
 `retro/dq.py` wraps the Dune API with a per-run credit budget. `--submit` and `--collect` handle shells that can't wait for long queries.
 
+## What's new in v2
+
+Everything in v1 (`scores`, `live_model.json`, `mirage.parse`, `live_report.py`) stays 100% backwards-compatible. v2 layers zero-dependency forensic upgrades on top:
+
+- **0-RPC Mirage Forensics (`live/mirage.py`, `live/state.py`):** extracts fields already inside Yellowstone `SubscribeUpdate` frames at zero extra RPC cost — `pre_balances` (`all_in_ratio` & `pre_balance_cv` for funded burners), `tx_index` (contiguous slot-0 Jito bundles), 8 official Jito tip accounts, shared `fee_payer` (`copaid`), `ComputeBudget` fingerprints, custom `ALT` tables, `is_cashback_enabled`, `uri` reuse, and 10-second `router_entropy_10s`.
+- **CEX Time Nodes & 2-Hop Transit (`live/funding.py`):** slices exchange hot wallets into 10-minute / ±15% SOL-amount windows (0 extra RPC) to expose Binance/OKX-laundered bundles, plus bounded 2-hop expansion for fresh transit burners (`Master -> Transit -> Buyer`).
+- **7-Day Rolling Cabal Co-Trading Graph (`live/cabal.py`):** catches repeat cabals funded from different CEXes with zero transfers between wallets in O(1) at T+10s, alongside a zero-API rolling `WalletOrganicityCache` and 24h `UriTracker`.
+- **2D Scoring (`Trap Risk × Organicity`) + Pure-Python TreeSHAP (`live/model.py`, `live/scoring_v2.py`):** classifies every launch into 4 quadrants (`ORGANIC`, `HOT_RISK`, `BOT_CHURN`, `LETHAL_TRAP`) and computes exact pure-Python TreeSHAP waterfalls (`< 1e-8` local accuracy, zero sklearn).
+- **PumpSwap Fake Graduation & LP Drain Detector (`live/pumpswap.py`):** decodes official `pump_amm.json` `CreatePoolEvent` and `WithdrawEvent` to flag manual ~85 SOL curve-skipping pools without a legitimate `CompleteEvent` and rapid AMM LP drains.
+- **Verifiable On-Chain Attestations & Clean Launch Certificates (`live/attestation.py`, `programs/clusterpulse_guard/src/lib.rs`):** signs a deterministic 94-byte Borsh `ClusterPulseAttestationV2` with Solana Ed25519 (pure-Python RFC 8032 fallback, byte-identical to `cryptography`), compatible with Solana Attestation Service (`22zoJMtdu4tQc2PzL74ZUT7FrwgB1Udec8DdW4yw4BdG`), Light Protocol ZK Compression, and SPL Memo — plus a reference Anchor CPI consumer guard.
+- **Live Forensics Web UI + MCP Server + x402 API (`live/api_server.py`, `live/mcp_server.py`, `web/index.html`):** dark interactive dashboard (live 2D scatter plot, TreeSHAP bars, SVG cluster/CEX/cabal graph, attestation verifier, live x402 tester), 5-tool MCP server for AI agents, and HTTP `402 Payment Required` ($0.001 USDC on Solana) pay-per-query forensics endpoint.
+
 ## Repository layout
 
 | Path | What |
 |---|---|
-| `live_scorer.py` | Live scorer: stream, timers, alerts, SQLite |
-| `live/` | `mirage.py` (Solami Mirage), `pump_events.py` (pump.fun IDL decoding), `state.py` (features), `model.py` (inference), `devdb.py` (dev history), `funding.py` (who funded the early buyers) |
+| `live_scorer.py` | Live scorer: stream, timers, v1+v2 scoring, attestations, alerts, SQLite |
+| `live/` | `mirage.py` (Solami Mirage + 0-RPC telemetry), `pump_events.py` (pump.fun IDL), `pumpswap.py` (PumpSwap Fake Grad / LP Drain), `state.py` (v1+v2 features), `cabal.py` (7d co-trading graph & organicity cache), `model.py` (GBDT + pure-Python TreeSHAP), `scoring_v2.py` (2D Trap × Organicity), `attestation.py` (Ed25519 / SAS / SPL Memo), `devdb.py`, `funding.py` (+ CEX Time Nodes & 2-hop), `mcp_server.py` (MCP JSON-RPC 2.0), `api_server.py` (Web UI + SSE + x402) |
+| `web/` | `index.html` — zero-dependency Live Forensics Dashboard |
+| `programs/` | `clusterpulse_guard/src/lib.rs` — reference Solana Anchor CPI consumer enforcing SAS attestations |
 | `retro/` | Dune SQL and the training pipeline |
 | `model/` | Production model, held-out backtest, fork-A analysis |
-| `tools/` | Solami smoke test, funding check for one launch, backtest table |
-| `tests/` | Offline tests, run on every push by GitHub Actions |
+| `tools/` | `agent_shield_demo.py` (AI Agent + x402 + MCP demo), Solami smoke test, funding check, backtest table |
+| `tests/` | Offline tests (`test_live`, `test_mirage`, `test_funding`, `test_funding_check`, `test_v2`), run on every push by GitHub Actions |
 | `scripts/` | Windows launchers: live scorer, 24/7 restart loop, Solami check, funding check |
 | `legacy/` | Pre-hackathon code (see below) |
 | `docs/archive/` | Early concept documents. Their latency and architecture claims are outdated |

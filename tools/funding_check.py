@@ -119,7 +119,10 @@ def check(rpc, mint, minutes, max_buyers, cex):
     print(f"ранних покупателей (первые {minutes} мин): {r['n']}, свежих кошельков (≤2 транзакций до покупки): {r['fresh']}")
     print(f"  кластер дева: {len(cl)} кошельков, {r['share_sol']:.0%} SOL ранних покупок")
     for g in r["groups"]:
-        print(f"  группа без связи с девом: {len(g['wallets'])} кошельков, общий пополнитель {short(g['funder'])}")
+        hop_tag = " (2-hop)" if g.get("hops") == 2 else ""
+        print(f"  группа без связи с девом{hop_tag}: {len(g['wallets'])} кошельков, общий пополнитель {short(g['funder'])}")
+    for cc in r.get("cex_clusters", []):
+        print(f"  CEX Time Node ({cc['cex']}): {len(cc['wallets'])} кошельков, ~{cc['median_sol']:.2f} SOL за {cc.get('span_sec', 0)} с")
     fun = defaultdict(list)
     for w, i in r["infos"].items():
         fun[i["funder"]].append(w)

@@ -84,7 +84,7 @@ def _trade(r):
         r.u64(); r.u64()                    # real_sol_reserves, real_token_reserves
         r.pk(); r.u64(); r.u64()            # fee_recipient, fee_basis_points, fee
         ev["creator"] = r.pk()
-        r.u64()                             # creator_fee_basis_points
+        ev["creator_fee_bps"] = r.u64()
         ev["creator_fee"] = r.u64()
         r.boolean(); r.u64(); r.u64(); r.u64(); r.i64()
         ev["ix_name"] = r.string()
@@ -100,11 +100,13 @@ def _create(r):
           "timestamp": r.i64()}
     ev["quote_mint"] = SOL_QUOTE
     ev["is_mayhem_mode"] = False
+    ev["is_cashback_enabled"] = False
+    ev["token_program"] = None
     try:
         r.u64(); r.u64(); r.u64(); r.u64()  # virtual_token, virtual_sol, real_token, total_supply
-        r.pk()                              # token_program
+        ev["token_program"] = r.pk()
         ev["is_mayhem_mode"] = r.boolean()
-        r.boolean()                         # is_cashback_enabled
+        ev["is_cashback_enabled"] = r.boolean()
         ev["quote_mint"] = r.pk()
     except EOFError:
         pass

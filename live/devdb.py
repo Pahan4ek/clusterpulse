@@ -77,6 +77,22 @@ class DevDB:
         self.conn.execute("update launches set grad_ts=? where mint=? and grad_ts is null", (ts, mint))
         self._tick()
 
+    def is_graduated(self, mint):
+        """Был ли зафиксирован легитимный CompleteEvent для минта на pump.fun."""
+        row = self.conn.execute("select grad_ts from launches where mint=? limit 1", (mint,)).fetchone()
+        return bool(row and row[0] is not None)
+
+    def recent_launches(self, creator, limit=10):
+        """Последние запуски создателя для отчётов и MCP."""
+        cid = self._cid(creator, create=False)
+        if cid is None:
+            return []
+        rows = self.conn.execute(
+            "select mint, ts, grad_ts from launches where creator_id=? order by ts desc limit ?",
+            (cid, limit),
+        ).fetchall()
+        return [{"mint": r[0], "ts": r[1], "graduated": r[2] is not None, "grad_ts": r[2]} for r in rows]
+
     def _tick(self):
         self._pending += 1
         if self._pending >= 200:

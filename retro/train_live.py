@@ -91,12 +91,13 @@ def fit(X, y):
 
 
 def export(m, path, meta):
-    """Деревья -> JSON. Инференс потом без sklearn (live/model.py)."""
+    """Деревья -> JSON. Инференс и точный TreeSHAP потом без sklearn (live/model.py)."""
     trees = []
     for it in m._predictors:
         nodes = it[0].nodes
         trees.append([[int(n["feature_idx"]), float(n["num_threshold"]), int(n["missing_go_to_left"]),
-                       int(n["left"]), int(n["right"]), int(n["is_leaf"]), float(n["value"])] for n in nodes])
+                       int(n["left"]), int(n["right"]), int(n["is_leaf"]), float(n["value"]),
+                       int(n["count"])] for n in nodes])
     bl = np.asarray(m._baseline_prediction).ravel()
     obj = {"features": FEATURES, "baseline": float(bl[0]), "trees": trees, **meta}
     Path(path).write_text(json.dumps(obj, separators=(",", ":")), encoding="utf-8")
