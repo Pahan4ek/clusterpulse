@@ -13,25 +13,32 @@ from collections import defaultdict, deque
 import re
 from urllib.parse import urlsplit
 
-_IPFS_CID_RE = re.compile(r"(?:ipfs://|/ipfs/)([A-Za-z0-9]{20,})", re.I)
-_AR_TX_RE = re.compile(r"(?:ar://|arweave\.net/)([A-Za-z0-9_-]{32,})", re.I)
+_IPFS_CID_RE = re.compile(r"(?:ipfs://(?:ipfs/)?|/ipfs/)([A-Za-z0-9]{20,})([^?#]*)", re.I)
+_AR_TX_RE = re.compile(r"(?:ar://|arweave\.net/)([A-Za-z0-9_-]{32,})([^?#]*)", re.I)
 
 
 def normalize_uri(uri):
-    """Canonicalizes metadata URI against query-param cache-busters and IPFS/Arweave gateway swaps."""
+    """Один и тот же файл -> один ключ, какой бы шлюз ни стоял.
+
+    У IPFS/Arweave адрес задаёт хеш и путь, поэтому query там только мусор. У обычного сайта query может
+    быть адресом (`/metadata?mint=...`), его не трогаем: иначе разные токены слились бы в один шаблон.
+    """
     u = (uri or "").strip()
     if not u:
         return ""
     m = _IPFS_CID_RE.search(u)
     if m:
-        return f"ipfs:{m.group(1)}"
+        return f"ipfs:{m.group(1)}{m.group(2).rstrip('/')}"
     m = _AR_TX_RE.search(u)
     if m:
-        return f"ar:{m.group(1)}"
-    p = urlsplit(u)
+        return f"ar:{m.group(1)}{m.group(2).rstrip('/')}"
+    try:
+        p = urlsplit(u)
+    except ValueError:      # адрес пишет создатель токена: "http://[x" не должен ронять сканер
+        return u
     if p.scheme and p.netloc:
-        return f"{p.scheme.lower()}://{p.netloc.lower()}{p.path.rstrip('/')}"
-    return u.split("?", 1)[0].split("#", 1)[0].rstrip("/").lower()
+        return f"{p.scheme.lower()}://{p.netloc.lower()}{p.path.rstrip('/')}" + (f"?{p.query}" if p.query else "")
+    return u.split("#", 1)[0].rstrip("/")
 
 CABAL_WINDOW_SEC = 7 * 86400
 CABAL_MAX_WALLETS_PER_LAUNCH = 25      # защита от O(n^2) на аномально массовых слотах
@@ -176,20 +183,23 @@ class CabalGraph:
         if len(self.edges) > CABAL_MAX_EDGES or (ts - self._last_prune > 3600):
             self._prune(cutoff, ts)
 
+    def _drop_edge(self, key):
+        del self.edges[key]
+        for w in key:
+            self._node_deg[w] -= 1
+            if self._node_deg[w] <= 0:
+                del self._node_deg[w]      # иначе за недели копятся миллионы кошельков с нулём
+
     def _prune(self, cutoff, now_ts):
         self._last_prune = now_ts
         stale = [k for k, v in self.edges.items() if v[1] < cutoff]
         for k in stale:
-            del self.edges[k]
-            self._node_deg[k[0]] = max(0, self._node_deg[k[0]] - 1)
-            self._node_deg[k[1]] = max(0, self._node_deg[k[1]] - 1)
+            self._drop_edge(k)
         if len(self.edges) > CABAL_MAX_EDGES:
             # оставляем самые свежие и частые рёбра
             drop = sorted(self.edges.items(), key=lambda kv: (kv[1][0], kv[1][1]))[:len(self.edges) - CABAL_MAX_EDGES]
             for k, _ in drop:
-                del self.edges[k]
-                self._node_deg[k[0]] = max(0, self._node_deg[k[0]] - 1)
-                self._node_deg[k[1]] = max(0, self._node_deg[k[1]] - 1)
+                self._drop_edge(k)
         if self.conn is not None:
             self.conn.execute("delete from cabal_edges where last_ts < ?", (int(cutoff),))
 

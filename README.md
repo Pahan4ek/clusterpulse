@@ -154,6 +154,7 @@ python tests/test_mirage.py                     # Mirage decoder vs logs on a re
 python tests/test_funding.py                    # funding check on a fake RPC
 python tests/test_funding_check.py              # funding report end to end, fake RPC
 python tests/test_v2.py                         # v2 suite: 0-RPC Mirage, CEX Time Nodes, Cabal, TreeSHAP, PumpSwap, Attestations, MCP, x402
+python tests/test_adversarial.py                # evasion attempts: wallet flooding, URI swaps, router spoofing
 python tools/agent_shield_demo.py               # offline end-to-end AI Agent Shield + x402 + MCP demo
 python tools/agent_shield_demo.py --serve 8095  # run demo and keep Live Forensics Web UI open on :8095
 python live_scorer.py --web-port 8095           # live scorer + embedded Web UI + HTTP MCP + x402
@@ -197,7 +198,7 @@ Everything in v1 (`scores`, `live_model.json`, `mirage.parse`, `live_report.py`)
 | `retro/` | Dune SQL and the training pipeline |
 | `model/` | Production model, held-out backtest, fork-A analysis |
 | `tools/` | `agent_shield_demo.py` (AI Agent + x402 + MCP demo), Solami smoke test, funding check, backtest table |
-| `tests/` | Offline tests (`test_live`, `test_mirage`, `test_funding`, `test_funding_check`, `test_v2`), run on every push by GitHub Actions |
+| `tests/` | Offline tests (`test_live`, `test_mirage`, `test_funding`, `test_funding_check`, `test_v2`, `test_adversarial`), run on every push by GitHub Actions |
 | `scripts/` | Windows launchers: live scorer, 24/7 restart loop, Solami check, funding check |
 | `legacy/` | Pre-hackathon code (see below) |
 | `docs/archive/` | Early concept documents. Their latency and architecture claims are outdated |

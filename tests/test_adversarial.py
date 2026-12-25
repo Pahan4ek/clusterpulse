@@ -35,6 +35,27 @@ def test_uri_normalization_blocks_cache_busters_and_gateway_swaps():
     assert ut.add_and_count(f"ipfs://{cid}", "d3", 1020) == 2
 
 
+def test_different_tokens_stay_different():
+    a, b = "https://site.fun/metadata?mint=AAA", "https://site.fun/metadata?mint=BBB"
+    assert normalize_uri(a) != normalize_uri(b)
+    cid = "Qm" + "a" * 44
+    assert normalize_uri(f"ipfs://{cid}/1.json") != normalize_uri(f"ipfs://{cid}/2.json")
+    assert normalize_uri(f"https://ipfs.io/ipfs/{cid}/1.json?x=1") == normalize_uri(f"ipfs://{cid}/1.json")
+    assert normalize_uri("http://[x") == "http://[x"
+    ut = UriTracker()
+    assert [ut.add_and_count(f"https://site.fun/metadata?mint={i}", f"d{i}", 1000 + i) for i in range(4)] == [0] * 4
+
+
+def test_pruned_wallets_leave_memory():
+    cg, t = CabalGraph(), 1_700_000_000
+    for i in range(200):
+        cg.record_launch(f"m{i}", t + i, [f"w{i}_{j}" for j in range(6)])
+    late = t + 30 * 86400
+    cg.record_launch("late", late, ["x", "y"])
+    cg._prune(late - cg.window_sec, late)
+    assert set(cg._node_deg) == {"x", "y"} and len(cg.edges) == 1
+
+
 def test_router_spoofing_cannot_disguise_extreme_bundle_as_organic():
     model = Model(Path(__file__).resolve().parents[1] / "model" / "live_model.json")
     f10 = {
@@ -56,5 +77,7 @@ def test_router_spoofing_cannot_disguise_extreme_bundle_as_organic():
 if __name__ == "__main__":
     test_cabal_decoy_eviction_blocked()
     test_uri_normalization_blocks_cache_busters_and_gateway_swaps()
+    test_different_tokens_stay_different()
+    test_pruned_wallets_leave_memory()
     test_router_spoofing_cannot_disguise_extreme_bundle_as_organic()
     print("ADVERSARIAL TESTS OK")

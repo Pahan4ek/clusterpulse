@@ -19,7 +19,7 @@ jobs:
       - name: Offline tests (no RPC, no keys)
         run: |
           set -e
-          for t in tests/test_live.py tests/test_mirage.py tests/test_funding.py tests/test_funding_check.py tests/test_v2.py; do
+          for t in tests/test_live.py tests/test_mirage.py tests/test_funding.py tests/test_funding_check.py tests/test_v2.py tests/test_adversarial.py; do
             echo "::group::$t"
             python "$t"
             echo "::endgroup::"
