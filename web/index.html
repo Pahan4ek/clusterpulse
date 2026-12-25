@@ -18,15 +18,15 @@
     --ink: #f4f6fb;
     --ink2: #b4bcd0;
     --muted: #6c7693;
-    --green: #00e599;
-    --green-bg: rgba(0,229,153,0.10);
-    --green-bd: rgba(0,229,153,0.32);
-    --red: #ff3b5c;
-    --red-bg: rgba(255,59,92,0.11);
-    --red-bd: rgba(255,59,92,0.35);
-    --amber: #ffb020;
-    --amber-bg: rgba(255,176,32,0.11);
-    --amber-bd: rgba(255,176,32,0.35);
+    --green: #10d998;
+    --green-bg: rgba(16,217,152,0.09);
+    --green-bd: rgba(16,217,152,0.24);
+    --red: #e54d6b;
+    --red-bg: rgba(229,77,107,0.10);
+    --red-bd: rgba(229,77,107,0.28);
+    --amber: #eab308;
+    --amber-bg: rgba(234,179,8,0.10);
+    --amber-bd: rgba(234,179,8,0.26);
     --sky: #38bdf8;
     --violet: #a78bfa;
     --violet-bg: rgba(167,139,250,0.12);
@@ -107,19 +107,20 @@
   }
   .lang-btn:hover { color: var(--ink); border-color: var(--sky); }
 
-  /* --- PumpSwap Critical Alert Ribbon --- */
+  /* --- PumpSwap Subtle Alert Ribbon (calm neutral obsidian, surgical dot) --- */
   .fg-ribbon {
     display: none;
-    background: linear-gradient(90deg, rgba(255,59,92,0.16), rgba(255,59,92,0.06));
-    border-bottom: 1px solid var(--red-bd);
-    padding: 9px 20px;
-    font-size: 13px; color: #ffd1d9;
+    background: var(--surf);
+    border-bottom: 1px solid var(--line);
+    padding: 8px 20px;
+    font-size: 12.5px; color: var(--ink2);
     align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
   }
   .fg-ribbon .fg-left { display: flex; align-items: center; gap: 10px; }
   .fg-badge {
-    font-size: 10px; font-weight: 800; letter-spacing: 0.05em;
-    padding: 3px 7px; border-radius: 5px; background: var(--red); color: #fff;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.05em;
+    padding: 2px 7px; border-radius: 5px;
+    background: var(--red-bg); color: var(--red); border: 1px solid var(--red-bd);
   }
 
   /* --- Main App Shell (Axiom Pulse Left Rail + GMGN/RugCheck/Bubblemaps Right Workspace) --- */
@@ -193,20 +194,20 @@
   /* --- Right Main Audit Workspace --- */
   .workspace { padding: 20px 24px 36px; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 
-  /* Hero Verdict Header (RugCheck + GMGN style) */
+  /* Hero Verdict Header (calm obsidian, subtle hairline accent) */
   .hero {
     position: relative; overflow: hidden;
-    border-radius: 16px; border: 1px solid var(--line2);
+    border-radius: 16px; border: 1px solid var(--line);
     background: var(--surf);
     padding: 18px 22px;
     display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap;
   }
   .hero::before {
-    content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.45;
+    content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0;
   }
-  .hero.tone-red::before { background: radial-gradient(600px circle at 92% 10%, rgba(255,59,92,0.22), transparent 65%); }
-  .hero.tone-green::before { background: radial-gradient(600px circle at 92% 10%, rgba(0,229,153,0.20), transparent 65%); }
-  .hero.tone-amber::before { background: radial-gradient(600px circle at 92% 10%, rgba(255,176,32,0.20), transparent 65%); }
+  .hero.tone-red::before { background: var(--red); }
+  .hero.tone-green::before { background: var(--green); }
+  .hero.tone-amber::before { background: var(--amber); }
 
   .hero-left { position: relative; display: flex; align-items: center; gap: 14px; min-width: 240px; }
   .hero-av {
@@ -262,7 +263,7 @@
   .wtab:hover { color: var(--ink); background: var(--surf); }
   .wtab.active { background: var(--surf2); color: var(--ink); border-color: var(--line2); }
 
-  /* --- GMGN 6-Tile Security Audit Grid --- */
+  /* --- Calm 6-Tile Audit Grid (neutral dark surfaces, pinpoint status dots only) --- */
   .audit-grid {
     display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px;
   }
@@ -273,16 +274,14 @@
     padding: 12px 13px; display: flex; flex-direction: column; gap: 6px;
     transition: border-color .15s;
   }
-  .atile.bad { border-color: var(--red-bd); background: linear-gradient(180deg, rgba(255,59,92,0.08), var(--surf)); }
-  .atile.warn { border-color: var(--amber-bd); background: linear-gradient(180deg, rgba(255,176,32,0.07), var(--surf)); }
-  .atile.ok { border-color: rgba(0,229,153,0.22); }
+  .atile:hover { border-color: var(--line2); }
   .atile-hd { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--muted); font-weight: 600; }
-  .atile-dot { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 800; }
-  .atile.ok .atile-dot { background: var(--green-bg); color: var(--green); }
-  .atile.bad .atile-dot { background: var(--red-bg); color: var(--red); }
-  .atile.warn .atile-dot { background: var(--amber-bg); color: var(--amber); }
-  .atile-val { font-size: 16px; font-weight: 800; font-family: var(--mono); }
-  .atile-sub { font-size: 11px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .atile-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .atile.ok .atile-dot { background: var(--green); box-shadow: 0 0 6px rgba(16,217,152,0.45); }
+  .atile.bad .atile-dot { background: var(--red); box-shadow: 0 0 6px rgba(229,77,107,0.45); }
+  .atile.warn .atile-dot { background: var(--amber); box-shadow: 0 0 6px rgba(234,179,8,0.45); }
+  .atile-val { font-size: 15.5px; font-weight: 700; font-family: var(--mono); color: var(--ink); }
+  .atile-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* --- Two-Column Body: Bubblemaps V2 Interactive Graph + Diverging TreeSHAP --- */
   .split { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
@@ -381,7 +380,7 @@
 
   <div class="top-right">
     <div class="stat-chip"><span data-i18n="savedLbl">Спасено:</span> <b id="st-saved">+0 SOL</b></div>
-    <div class="stat-chip"><span data-i18n="trapsLbl">Ловушек:</span> <b style="color:var(--red);" id="st-traps">0</b></div>
+    <div class="stat-chip"><span data-i18n="trapsLbl">Ловушек:</span> <b style="color:var(--ink);" id="st-traps">0</b></div>
     <button class="lang-btn" id="lang-toggle" onclick="toggleLang()">EN</button>
   </div>
 </header>
@@ -391,7 +390,7 @@
     <span class="fg-badge">PUMPSWAP FAKE GRAD</span>
     <span id="fg-text"></span>
   </div>
-  <button class="lang-btn" style="border-color:var(--red-bd);color:#ffd1d9;" onclick="openFakeGrad()">Посмотреть →</button>
+  <button class="lang-btn" onclick="openFakeGrad()">Посмотреть →</button>
 </div>
 
 <div class="shell">
@@ -436,8 +435,9 @@
               <span data-i18n="graphTitle">Карта связей кошельков</span>
             </h3>
             <div class="legend">
-              <span><i style="background:#ff3b5c;"></i>Dev / Бандл</span>
-              <span><i style="background:#ffb020;"></i>CEX Time Node</span>
+              <span><i style="background:#e54d6b;"></i>Dev</span>
+              <span><i style="background:#60a5fa;"></i>Бандл-боты</span>
+              <span><i style="background:#eab308;"></i>CEX Time Node</span>
               <span><i style="background:#a78bfa;"></i>Cabal (7д)</span>
             </div>
           </div>
@@ -617,10 +617,10 @@ function setTab(name, btn) {
 }
 
 function avColors(quad) {
-  if (quad === "ORGANIC") return { bg: "rgba(0,229,153,0.14)", fg: "#00e599", bd: "rgba(0,229,153,0.35)" };
-  if (quad === "HOT_RISK") return { bg: "rgba(255,176,32,0.14)", fg: "#ffb020", bd: "rgba(255,176,32,0.35)" };
-  if (quad === "LETHAL_TRAP") return { bg: "rgba(255,59,92,0.14)", fg: "#ff3b5c", bd: "rgba(255,59,92,0.35)" };
-  return { bg: "rgba(255,255,255,0.06)", fg: "#b4bcd0", bd: "rgba(255,255,255,0.12)" };
+  if (quad === "ORGANIC") return { bg: "rgba(16,217,152,0.10)", fg: "#10d998", bd: "rgba(16,217,152,0.24)" };
+  if (quad === "HOT_RISK") return { bg: "rgba(234,179,8,0.10)", fg: "#eab308", bd: "rgba(234,179,8,0.24)" };
+  if (quad === "LETHAL_TRAP") return { bg: "rgba(255,255,255,0.05)", fg: "#e2e8f0", bd: "rgba(255,255,255,0.12)" };
+  return { bg: "rgba(255,255,255,0.05)", fg: "#b4bcd0", bd: "rgba(255,255,255,0.10)" };
 }
 
 function topHint(it) {
@@ -797,8 +797,8 @@ function renderDetail(d) {
 
   document.getElementById("audit-grid").innerHTML = tiles.map(t => `
     <div class="atile ${t.st}">
-      <div class="atile-hd"><span>${esc(t.lbl)}</span><span class="atile-dot">${t.st==="ok"?"✓":(t.st==="warn"?"!":"✕")}</span></div>
-      <div class="atile-val" style="color:${t.st==="ok"?"var(--green)":(t.st==="warn"?"var(--amber)":"var(--red)")};">${esc(t.val)}</div>
+      <div class="atile-hd"><span>${esc(t.lbl)}</span><span class="atile-dot" title="${t.st}"></span></div>
+      <div class="atile-val">${esc(t.val)}</div>
       <div class="atile-sub">${esc(t.sub)}</div>
     </div>`).join("");
 
@@ -876,14 +876,14 @@ function initBubbleCanvas(graph) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   const roleStyle = {
-    dev:            { r: 24, col: "#ff3b5c", ring: "#ff8fa3", tag: "DEV" },
-    dev_funder:     { r: 20, col: "#ff6b4a", ring: "#ffb09c", tag: "FUNDER" },
-    dev_cluster:    { r: 16, col: "#fb7185", ring: "#fda4af", tag: "BOT" },
-    cex_time_node:  { r: 27, col: "#ffb020", ring: "#ffe08a", tag: "CEX TIME", solid: true },
+    dev:            { r: 23, col: "#e54d6b", ring: "#f48aa0", tag: "DEV" },
+    dev_funder:     { r: 20, col: "#38bdf8", ring: "#7dd3fc", tag: "FUNDER" },
+    dev_cluster:    { r: 16, col: "#60a5fa", ring: "#93c5fd", tag: "BOT" },
+    cex_time_node:  { r: 26, col: "#eab308", ring: "#fde047", tag: "CEX TIME", solid: true },
     cex_buyer:      { r: 16, col: "#f59e0b", ring: "#fcd34d", tag: "CEX" },
     cabal:          { r: 19, col: "#a78bfa", ring: "#ddd6fe", tag: "CABAL" },
-    hop2_root:      { r: 21, col: "#ef4444", ring: "#fca5a5", tag: "2-HOP" },
-    transit_burner: { r: 15, col: "#fb923c", ring: "#fed7aa", tag: "TRANSIT", dashed: true },
+    hop2_root:      { r: 21, col: "#f97316", ring: "#fdba74", tag: "2-HOP" },
+    transit_burner: { r: 15, col: "#38bdf8", ring: "#bae6fd", tag: "TRANSIT", dashed: true },
   };
 
   bNodes = nodes.map((n, i) => {
@@ -944,9 +944,9 @@ function initBubbleCanvas(graph) {
     ctx.fillStyle = "rgba(255,255,255,0.035)";
     for (let gx = 20; gx < W; gx += 28) for (let gy = 20; gy < H; gy += 28) ctx.fillRect(gx, gy, 1.2, 1.2);
 
-    // Edges
+    // Edges (clean slate-cyan for dev cluster, amber for CEX, violet for Cabal)
     for (const e of bEdges) {
-      const col = e.kind === "cabal_cotrade" ? "#a78bfa" : (e.kind === "cex_time_node" ? "#ffb020" : "#ff3b5c");
+      const col = e.kind === "cabal_cotrade" ? "#a78bfa" : (e.kind === "cex_time_node" ? "#eab308" : "#60a5fa");
       ctx.save();
       ctx.beginPath();
       ctx.moveTo(e.a.x, e.a.y);

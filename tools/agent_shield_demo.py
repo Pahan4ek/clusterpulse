@@ -141,19 +141,7 @@ def build_demo_db(tmp_dir: Path):
     ROUTERS = [b58encode(_pk(90 + i)) for i in range(5)]
     mints = {}
 
-    # 1. ORGANIC GEM: 5 different routers, low all_in (~3%), cashback enabled
-    m_org, dev_org = _pk(1), _pk(2)
-    mints["ORGANIC"] = b58encode(m_org)
-    sc.on_frame(_mirage_frame(S0, 10, 1, dev_org, PUMP_PROGRAM, PUMP_PROGRAM,
-                              [_ev_create(m_org, dev_org, "ORGANIC", T0, "ipfs://org1", cashback=True)]))
-    org_bals = [3_200_000_000, 11_800_000_000, 5_400_000_000, 24_000_000_000, 1_900_000_000]
-    for i in range(5):
-        w = _pk(10 + i)
-        sc.on_frame(_mirage_frame(S0 + 3 + i * 2, 40 + i * 9, 2 + i, w, ROUTERS[i], PUMP_PROGRAM,
-                                  [_ev_trade(m_org, w, True, 200_000_000, 15_000_000_000_000, T0 + 2 + i, dev_org)],
-                                  pre_bals={w: org_bals[i]}))
-
-    # 2. JITO ALL-IN FARM: 4 bots contiguous #11..#14, all_in=95%, shared Fee Payer, Jito Tip, shared ALT!
+    # 1. JITO ALL-IN FARM: 4 bots contiguous #11..#14, all_in=95%, shared Fee Payer, Jito Tip, shared ALT!
     m_jito, dev_jito, fp_master, alt_farm = _pk(20), _pk(21), _pk(22), _pk(23)
     mints["JITO"] = b58encode(m_jito)
     sc.on_frame(_mirage_frame(S0 + 100, 10, 20, fp_master, PUMP_PROGRAM, PUMP_PROGRAM,
@@ -163,25 +151,6 @@ def build_demo_db(tmp_dir: Path):
         sc.on_frame(_mirage_frame(S0 + 100, 11 + i, 21 + i, fp_master, PUMP_PROGRAM, PUMP_PROGRAM,
                                   [_ev_trade(m_jito, w, True, 1_000_000_000, 95_000_000_000_000, T0 + 60, dev_jito)],
                                   pre_bals={w: 1_050_000_000}, cu_price=50_000, jito_tip_lam=2_000_000, alt_b=alt_farm))
-
-    # 2b. HOT RISK (amber quadrant): big slot-0 buy, BUT 5 diverse retail routers & normal balances!
-    m_hot, dev_hot = _pk(70), _pk(71)
-    mints["HOTMEME"] = b58encode(m_hot)
-    sc.on_frame(_mirage_frame(S0 + 150, 10, 70, dev_hot, PUMP_PROGRAM, PUMP_PROGRAM,
-                              [_ev_create(m_hot, dev_hot, "HOTMEME", T0 + 90, "ipfs://hot-meme")]))
-    # 2 early slot-0 snipers take ~28% supply
-    for i in range(2):
-        sw = _pk(72 + i)
-        sc.on_frame(_mirage_frame(S0 + 150, 11 + i, 71 + i, sw, PUMP_PROGRAM, PUMP_PROGRAM,
-                                  [_ev_trade(m_hot, sw, True, 2_200_000_000, 140_000_000_000_000, T0 + 90, dev_hot)],
-                                  pre_bals={sw: 12_000_000_000}))
-    # + 5 genuine retail buyers across 5 different terminals!
-    hot_bals = [4_500_000_000, 9_200_000_000, 18_000_000_000, 2_800_000_000, 7_100_000_000]
-    for i in range(5):
-        rw = _pk(75 + i)
-        sc.on_frame(_mirage_frame(S0 + 152 + i, 35 + i * 7, 74 + i, rw, ROUTERS[i], PUMP_PROGRAM,
-                                  [_ev_trade(m_hot, rw, True, 350_000_000, 18_000_000_000_000, T0 + 92 + i, dev_hot)],
-                                  pre_bals={rw: hot_bals[i]}))
 
     # 3-5. REPEAT CABAL (4 wallets with 0 transfers between them hitting 3 launches in a row!)
     cabal_ws = [_pk(40 + i) for i in range(4)]
@@ -198,6 +167,35 @@ def build_demo_db(tmp_dir: Path):
                                       pre_bals={w: 840_000_000}))
         sc.clock = tk + 15
         sc.tick()
+
+    # 5b. HOT RISK (amber quadrant): heavy slot-0 snipe (~45% supply), BUT 5 diverse retail routers & normal balances!
+    m_hot, dev_hot = _pk(70), _pk(71)
+    mints["HOTMEME"] = b58encode(m_hot)
+    sc.on_frame(_mirage_frame(S0 + 520, 10, 70, dev_hot, PUMP_PROGRAM, PUMP_PROGRAM,
+                              [_ev_create(m_hot, dev_hot, "HOTMEME", T0 + 250, "ipfs://hot-meme")]))
+    for i in range(3):
+        sw = _pk(72 + i)
+        sc.on_frame(_mirage_frame(S0 + 520, 11 + i, 71 + i, sw, PUMP_PROGRAM, PUMP_PROGRAM,
+                                  [_ev_trade(m_hot, sw, True, 2_200_000_000, 150_000_000_000_000, T0 + 250, dev_hot)],
+                                  pre_bals={sw: 12_000_000_000}, jito_tip_lam=1_000_000))
+    hot_bals = [4_500_000_000, 9_200_000_000, 18_000_000_000, 2_800_000_000, 7_100_000_000]
+    for i in range(5):
+        rw = _pk(75 + i)
+        sc.on_frame(_mirage_frame(S0 + 522 + i, 35 + i * 7, 74 + i, rw, ROUTERS[i], PUMP_PROGRAM,
+                                  [_ev_trade(m_hot, rw, True, 350_000_000, 18_000_000_000_000, T0 + 252 + i, dev_hot)],
+                                  pre_bals={rw: hot_bals[i]}))
+
+    # 5c. ORGANIC GEM: 5 different routers, low all_in (~3%), cashback enabled (newest -> opens clean & calm!)
+    m_org, dev_org = _pk(1), _pk(2)
+    mints["ORGANIC"] = b58encode(m_org)
+    sc.on_frame(_mirage_frame(S0 + 560, 10, 1, dev_org, PUMP_PROGRAM, PUMP_PROGRAM,
+                              [_ev_create(m_org, dev_org, "ORGANIC", T0 + 280, "ipfs://org1", cashback=True)]))
+    org_bals = [3_200_000_000, 11_800_000_000, 5_400_000_000, 24_000_000_000, 1_900_000_000]
+    for i in range(5):
+        w = _pk(10 + i)
+        sc.on_frame(_mirage_frame(S0 + 563 + i * 2, 40 + i * 9, 2 + i, w, ROUTERS[i], PUMP_PROGRAM,
+                                  [_ev_trade(m_org, w, True, 200_000_000, 15_000_000_000_000, T0 + 282 + i, dev_org)],
+                                  pre_bals={w: org_bals[i]}))
 
     # 6. FAKE GRADUATION on PumpSwap (manual 85 SOL pool without pump.fun CompleteEvent!)
     m_fg, dev_fg, pool_fg = _pk(80), _pk(81), _pk(82)
